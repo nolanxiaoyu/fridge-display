@@ -3,101 +3,138 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="See what's in your fridge and what to use first.">
+  <meta name="theme-color" content="#153d33">
+  <meta name="description" content="A shared grocery inventory for your phone and fridge screen.">
   <title>Fridge Display</title>
   <link rel="stylesheet" href="styles.css">
-  <script src="app.js" defer></script>
+  <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header class="site-header">
+  <header class="header">
     <div class="shell header-inner">
-      <a class="brand" href="./"><span class="brand-icon" aria-hidden="true">❄</span> Fridge Display</a>
-      <nav aria-label="App views">
-        <a id="view-link" class="view-link" href="?view=display">Open display</a>
-      </nav>
+      <div class="brand"><span class="brand-mark" aria-hidden="true">❄</span> Fridge Display</div>
+      <div class="header-actions" id="header-actions" hidden>
+        <a class="button quiet" id="display-link" href="?view=display">Display mode</a>
+        <button class="button quiet" id="pair-button" type="button">Pair a device</button>
+      </div>
     </div>
   </header>
   <main class="shell">
-    <section class="overview" aria-labelledby="title">
-      <div>
-        <h1 id="title">Your fridge</h1>
-        <p>See what's inside and what to use first.</p>
-      </div>
-      <dl class="summary">
-        <div><dt>Food batches</dt><dd id="batch-count">0</dd></div>
-        <div><dt>Within 3 days</dt><dd id="soon-count">0</dd></div>
-        <div><dt>Past label date</dt><dd id="past-count">0</dd></div>
-      </dl>
+    <section class="connect card" id="connect" hidden>
+      <h1>Connect to your fridge</h1>
+      <p>Open the private link from your server terminal, or ask your household for a device link.</p>
+      <form id="connect-form">
+        <label>Household link<input name="link" type="url" required placeholder="http://…/#key=…" autocomplete="off"></label>
+        <button class="button primary">Connect</button>
+      </form>
     </section>
-    <p id="status" class="status" role="status" hidden></p>
-    <div class="workspace">
+
+    <p id="notice" class="notice" role="status" hidden></p>
+
+    <div id="dashboard" hidden>
+      <section class="hero" aria-labelledby="title">
+        <div class="hero-copy">
+          <p id="today" class="today"></p>
+          <h1 id="title">Your fridge</h1>
+          <p class="hero-subtitle">See what's inside and what to use first.</p>
+          <button class="button hero-button admin" id="add-button" type="button"><span aria-hidden="true">＋</span> Add food</button>
+        </div>
+        <dl class="summary">
+          <div><dt>Food batches</dt><dd id="count">0</dd></div>
+          <div><dt>Coming up</dt><dd id="soon">0</dd></div>
+          <div><dt>Past label date</dt><dd id="past">0</dd></div>
+        </dl>
+      </section>
+      <section id="frequent" class="frequent admin" aria-labelledby="frequent-title" hidden>
+        <h2 id="frequent-title">Buy again</h2>
+        <div id="frequent-items" class="chips"></div>
+      </section>
       <section class="inventory" aria-labelledby="inventory-title">
-        <div class="section-heading">
+        <div class="inventory-heading">
           <h2 id="inventory-title" tabindex="-1">Inventory</h2>
-          <label class="filter">
-            <span class="sr-only">Storage filter</span>
-            <select id="filter">
-              <option value="all">All storage</option>
-              <option value="fridge">Fridge</option>
-              <option value="freezer">Freezer</option>
-            </select>
-          </label>
-        </div>
-        <div class="empty" id="empty">
-          <h3 id="empty-title">Your inventory is empty</h3>
-          <p id="empty-help">Add a food batch to start tracking it.</p>
-          <button id="demo" class="button secondary editor-only" type="button">Try sample items</button>
-        </div>
-        <ul id="items" class="items"></ul>
-      </section>
-      <section class="editor editor-only" aria-labelledby="form-title">
-        <h2 id="form-title">Add a food batch</h2>
-        <form id="food-form">
-          <label>Food name
-            <input name="name" required maxlength="80" placeholder="e.g. Eggs">
-          </label>
-          <div class="form-row">
-            <label>Quantity
-              <input name="quantity" required maxlength="32" placeholder="e.g. 12 or 500 g">
-            </label>
-            <label>Storage
-              <select name="storage">
-                <option value="fridge">Fridge</option>
-                <option value="freezer">Freezer</option>
-              </select>
-            </label>
+          <div class="filters" aria-label="Storage location">
+            <button data-filter="all" type="button" aria-pressed="true">All</button>
+            <button data-filter="fridge" type="button" aria-pressed="false">Fridge</button>
+            <button data-filter="freezer" type="button" aria-pressed="false">Freezer</button>
           </div>
-          <label>Stored on
-            <input name="storedOn" type="date" required>
-          </label>
-          <label>Package date <span class="optional">Optional</span>
-            <input name="packageDate" type="date">
-            <small>Enter the use-by, best-before, or expiry date on the label.</small>
-          </label>
-          <div class="form-actions">
-            <button class="button primary" id="save" type="submit">Add batch</button>
-            <button class="button secondary" id="cancel" type="button" hidden>Cancel edit</button>
-          </div>
-        </form>
+        </div>
+        <div id="empty" class="empty card" hidden>
+          <span class="empty-icon" aria-hidden="true">❄</span>
+          <h3 id="empty-title">Your fridge is empty</h3>
+          <p id="empty-help"></p>
+          <button class="button secondary admin" id="demo-button" type="button">Try sample items</button>
+        </div>
+        <ul class="batch-grid" id="batch-list"></ul>
       </section>
+      <div class="footer-actions">
+        <button class="button link-button admin" id="import-button" type="button" hidden>Import records from the prototype</button>
+        <button class="button link-button" id="disconnect" type="button">Disconnect this device</button>
+      </div>
     </div>
   </main>
-  <template id="item-template">
-    <li class="item">
-      <div class="item-heading">
-        <div>
-          <h3 class="item-name"></h3>
-          <p class="item-meta"></p>
-        </div>
-        <span class="date-badge"></span>
+  <dialog id="editor" class="dialog">
+    <form id="food-form">
+      <div class="dialog-heading">
+        <h2 id="form-title">Add food</h2>
+        <button class="icon-button" data-close type="button" aria-label="Close">×</button>
       </div>
-      <div class="item-footer">
-        <p class="item-dates"></p>
-        <div class="item-actions editor-only">
-          <button class="text-button" type="button" data-action="edit">Edit</button>
-          <button class="text-button" type="button" data-action="remove">Remove</button>
-        </div>
+      <label>Food name<input name="name" required maxlength="100" placeholder="e.g. Eggs, 苹果, Salmon" autocomplete="off"></label>
+      <div id="suggestions" class="chips suggestions" aria-label="Food suggestions" hidden></div>
+      <div class="form-row">
+        <label>Quantity<input name="quantity" required maxlength="40" placeholder="e.g. 12 or 500 g"></label>
+        <label>Storage<select name="storage"><option value="fridge">Fridge</option><option value="freezer">Freezer</option></select></label>
       </div>
+      <div class="form-row">
+        <label>Condition<select name="state"><option value="unknown">Unspecified</option><option value="raw">Raw / fresh</option><option value="cooked">Cooked</option><option value="sealed">Sealed package</option><option value="opened">Opened package</option></select></label>
+        <label>Stored on<input name="storedOn" type="date" required></label>
+      </div>
+      <div class="form-row">
+        <label>Package date <span class="optional">Optional</span><input name="packageDate" type="date"></label>
+        <label>Label type<select name="labelType"><option value="label">Package date</option><option value="use-by">Use by</option><option value="best-before">Best before</option><option value="expiration">Expiration</option></select></label>
+      </div>
+      <label id="provider-field" hidden>Fill missing food information<select name="provider"></select><small>The selected provider receives the food name, storage location, and condition.</small></label>
+      <details id="label-nutrition">
+        <summary>Enter label nutrition <span class="optional">Optional</span></summary>
+        <p class="muted">Copy all four values from the package per 100 g.</p>
+        <div class="form-row">
+          <label>Energy (kcal)<input name="kcal" type="number" min="0" max="1000" step="any" inputmode="decimal"></label>
+          <label>Protein (g)<input name="protein" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
+          <label>Carbs (g)<input name="carbs" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
+          <label>Fat (g)<input name="fat" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
+        </div>
+      </details>
+      <p class="notice" id="form-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="button secondary" data-close type="button">Cancel</button><button class="button primary" id="save-button" type="submit">Save batch</button></div>
+    </form>
+  </dialog>
+  <dialog id="pair-dialog" class="dialog">
+    <div class="dialog-heading"><h2>Pair a device</h2><button class="icon-button" data-close type="button" aria-label="Close">×</button></div>
+    <p>Open one of these private links on a device that can reach your fridge server.</p>
+    <label>Server address<select id="pair-origin"></select></label>
+    <div class="pair-row"><label>Phone · edit inventory<input id="phone-link" readonly></label><button class="button secondary" data-copy="phone-link">Copy</button></div>
+    <div class="pair-row"><label>Fridge screen · view only<input id="screen-link" readonly></label><button class="button secondary" data-copy="screen-link">Copy</button></div>
+    <p id="pair-status" role="status"></p>
+  </dialog>
+  <dialog id="details" class="dialog">
+    <div class="dialog-heading"><h2 id="details-title"></h2><button class="icon-button" data-close type="button" aria-label="Close">×</button></div>
+    <div id="details-body"></div>
+    <div class="dialog-actions admin">
+      <button id="remove-button" class="button danger" type="button">Remove</button>
+      <button id="repeat-button" class="button secondary" type="button">Add again</button>
+      <button id="edit-button" class="button primary" type="button">Edit batch</button>
+    </div>
+  </dialog>
+  <template id="batch-template">
+    <li class="batch card">
+      <button type="button" class="batch-button">
+        <span class="batch-top">
+          <span class="food-icon" aria-hidden="true"></span>
+          <span class="batch-identity"><strong class="batch-name"></strong><span class="batch-quantity"></span></span>
+          <span class="chevron" aria-hidden="true">›</span>
+        </span>
+        <span class="batch-bottom"><span class="batch-age"></span><span class="badge"></span></span>
+        <span class="batch-nutrition"></span>
+      </button>
     </li>
   </template>
 </body>

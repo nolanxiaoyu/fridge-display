@@ -1,35 +1,75 @@
 # Fridge Display
 
-Know what's in your fridge and what to use first.
+[English](#english) · [简体中文](#简体中文) · [MIT License](LICENSE)
 
-This project started with a carton of eggs that had been in the fridge for nearly a month. The goal is to log groceries from a phone and glance at the same inventory on a simple screen by the fridge.
+## English
 
-## Run the prototype
+Fridge Display is a self-hosted grocery inventory for your phone and a screen by your fridge. The idea started late on November 23, when a carton of eggs had been in the fridge for nearly a month.
 
-With Node.js installed, open a terminal in the project folder and run:
+- Log or edit a grocery batch on your phone. Use a separate, read-only display link on an old phone, tablet, or touch screen.
+- See how long each batch has been stored, when its package date is approaching, and which storage references need a reminder.
+- Tap a food card for storage guidance, recommended temperature, and nutrition per 100 g where available. You can enter nutrition from a packaged product's label, and it follows that food when you use **Buy again**.
+- Use **Buy again** to re-add a recent purchase with today's date and a blank package date. Both devices use the same SQLite database.
+- Common foods come with built-in references. Optionally enable DeepSeek or Doubao to fill gaps for unfamiliar foods. Results are cached by food, storage location, and condition.
+
+### Start on one computer
+
+Install Node.js 24 or later and run these commands from the repository directory. No package installation is needed.
 
 ```sh
-node serve.mjs
+npm start
 ```
 
-Open [Fridge Display on localhost](http://127.0.0.1:4173). Choose **Try sample items** for three sample batches with fictional dates, or add your own batch. **Open display** switches to a read-only view with larger food names. Each batch can have its own quantity, storage location, stored date, and optional package date.
+Open the **Manage** link printed in the terminal. Select **Try sample items** to explore the dashboard, or use **Add food** to start with your own inventory. The sample batches have fictional label dates.
 
-The prototype saves records in browser local storage. To try both views together, open inventory and display in two tabs using the same browser profile and localhost URL. Changes in one tab appear in the other. A shared database will be needed to sync a phone and a separate display.
+### Pair your phone and fridge screen
 
-The countdown tracks the date you enter from the package. Check the label for what that date means and for the required storage conditions.
+1. Copy `.env.example` to `.env` and set `HOST=0.0.0.0`. Set `TIME_ZONE=Asia/Shanghai` or your own IANA time zone if the server and household use different zones.
+2. Restart the server. Keep the computer and both devices on the same trusted home network, and allow the server port through the local firewall for that network if needed.
+3. Open the terminal's **Manage** link on the server computer. Choose **Pair a device** and pick the server's Wi-Fi address. Open the **Phone** link on your phone and the **Fridge screen** link on the display. Changes usually appear within a few seconds.
 
-## Code map
+Each link grants access to its role. Share it only with your household. The default server listens on loopback, and running it on Wi-Fi uses plain HTTP. Use a trusted private network or put an HTTPS reverse proxy in front of it for remote access. The links remain valid across restarts and stay out of the HTTP URL because their keys are in the URL fragment. The receiving browser keeps the key locally and sends it as an authorization header.
 
-| File | Purpose |
+### Use your own AI provider
+
+Set one or both providers in your local `.env`, then restart the server.
+
+| Provider | Configuration |
 | --- | --- |
-| `index.html` | Inventory, entry form, and batch card markup |
-| `styles.css` | Layout and styling for the inventory and display views |
-| `app.js` | Batch editing, date calculations, display rendering, and browser storage |
-| `serve.mjs` | Local server for the three frontend files |
+| DeepSeek | `DEEPSEEK_API_KEY`. Optionally override `DEEPSEEK_MODEL`, which defaults to `deepseek-flash`. |
+| Doubao / Volcengine Ark | `ARK_API_KEY` and `ARK_MODEL` using the model or endpoint ID from your Ark account. |
 
-## Next milestones
+The add/edit form shows the configured providers and lets you skip AI. For missing data, the server sends the food name, storage location and condition to the selected provider. Quantities, dates, device links and household inventory stay on the server. Keep the keys in `.env`. They are never sent to the browser or stored in SQLite. Browsers already signed into the consumer chat apps still need developer API credentials for those providers. [DeepSeek API](https://api-docs.deepseek.com/) · [Volcengine Ark text generation](https://docs.volcengine.com/docs/ark/text-generation?lang=en)
 
-1. Add a quick way to re-add a frequently purchased food with a fresh storage date.
-2. Add a household database and sync between a phone and a separate display.
-3. Add reusable food profiles with sourced storage guidance and nutrition information.
-4. Experiment with optional AI-assisted entry using provider API credentials kept on the server.
+Lookups run in the background, and the batch is usable immediately. Built-in references or cached results take precedence. If a lookup temporarily fails, open the batch and save it again to retry. AI results are marked as unverified estimates. Dates come from the package or an explicitly labeled reference reminder. AI estimates are never used to calculate a countdown. Use the manufacturer's label for packaged foods and account for the actual storage conditions. [Cold Food Storage Chart](https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts) · [USDA FoodData Central](https://fdc.nal.usda.gov/)
+
+### Data and development
+
+- The database lives in `data/fridge.sqlite` by default. Set `FRIDGE_DB` to override the location. Stop the server before copying the database for a backup.
+- If the earlier browser prototype holds records, open the new app at the same origin and use **Import records from the prototype**. An import can be retried without creating duplicates.
+- Run `npm test` for the local API and data tests. The app uses plain HTML, CSS, JavaScript, and Node's built-in SQLite driver.
+
+## 简体中文
+
+冰箱显示仪让你用手机记录购物清单，再从冰箱旁的屏幕查看同一份库存。这个想法来自 11 月 23 日睡前想到的一盒鸡蛋，当时它已经在冰箱里放了快一个月。
+
+- 手机负责新增、修改和移除库存批次。旧手机、平板或触摸屏可以通过独立的只读链接显示库存。
+- 看每批食品已经存放多久、距包装日期还有几天。点击卡片可查看储存时间、建议温度和每 100 克的营养资料，也可以手动录入包装上的营养数值。
+- 通过 **Buy again** 快速登记常买的食品，沿用上次的名称和数量，存入日设为今天，包装日期留空。
+- 手机和显示器共享 SQLite 库存。内置食品资料和 AI 查询缓存可重复使用。
+
+### 本地运行与跨设备配对
+
+安装 Node.js 24 或更新版本，在仓库目录中运行 `npm start`。打开终端显示的 **Manage** 链接。**Try sample items** 可加载带虚构日期的演示数据。
+
+要让其他设备连入，把 `.env.example` 复制为 `.env`，设置 `HOST=0.0.0.0`，按需设置家庭时区，例如 `TIME_ZONE=Asia/Shanghai`，然后重启。让电脑、手机和屏幕连到同一个可信的家庭网络。在管理页点击 **Pair a device**，选择服务器的 Wi-Fi 地址，把 **Phone** 链接给手机，把 **Fridge screen** 链接给屏幕。通常几秒内就能看到同步结果。
+
+配对链接包含访问权限，请只给家人。局域网默认使用 HTTP。如果需要远程访问，请放在 HTTPS 反向代理后面。数据保存在服务器的 `data/fridge.sqlite`，备份前先停止服务。
+
+### 接入 DeepSeek 或豆包
+
+在本地 `.env` 中填写 `DEEPSEEK_API_KEY`，或填写火山方舟的 `ARK_API_KEY` 和 `ARK_MODEL`。可选的 `DEEPSEEK_MODEL` 默认使用 `deepseek-flash`。重启后，录入表单可以选择服务商或跳过 AI。这里使用开发者 API 密钥。应用只将当前食品的名称、存放位置和状态发送给所选服务商。 [DeepSeek API 文档](https://api-docs.deepseek.com/) · [火山方舟文本生成文档](https://docs.volcengine.com/docs/ark/text-generation?lang=en)
+
+食品资料按名称、冷藏或冷冻、以及食品状态缓存。同样的组合再次录入时优先复用。AI 返回的内容标为未核验的估算，倒计时用包装日期，部分食材另有带出处的储存参考提醒。预包装食品请按该包装上的日期与储存条件保存。 [FoodSafety.gov 储存指南](https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts) · [USDA 营养数据库](https://fdc.nal.usda.gov/)
+
+如果旧版原型在同一浏览器地址下已有记录，可以用 **Import records from the prototype** 导入。运行 `npm test` 可以检查接口和数据逻辑。项目按 [MIT 许可证](LICENSE) 开源。

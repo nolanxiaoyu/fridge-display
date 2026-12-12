@@ -1,5 +1,11 @@
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { networkInterfaces } from "node:os";
+import { dirname, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { configuredProviders } from "./lib/ai.mjs";
+import { baseProfile, profileKey, searchFoods } from "./lib/foods.mjs";
+import { householdDay, InputError, openStore, validateEntry } from "./lib/store.mjs";
 
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
@@ -7,25 +13,179 @@ const assets = new Map([
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
 ]);
-const port = Number(process.env.PORT || 4173);
+const idPattern = /^[0-9a-f-]{36}$/i;
+const deviceOrigin = (address, port) => `http://${address}:${port}`;
 
-const server = createServer(async (request, response) => {
-  const asset = assets.get(request.url.split("?")[0]);
-  if (request.method !== "GET") {
-    response.writeHead(405, { Allow: "GET" }).end();
-  } else if (!asset) {
-    response.writeHead(404).end("Not found");
-  } else {
-    const [filename, contentType] = asset;
-    try {
-      const content = await readFile(new URL(filename, import.meta.url));
-      response.writeHead(200, { "Content-Type": contentType, "Cache-Control": "no-store" }).end(content);
-    } catch {
-      response.writeHead(500).end("Could not read the requested file");
-    }
+async function body(request) {
+  if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
+    throw new InputError("Send JSON data.", 415);
   }
-});
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > 256 * 1024) {
+      request.resume();
+      throw new InputError("Request is too large.", 413);
+    }
+    chunks.push(chunk);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new InputError("Invalid JSON.");
+  }
+}
 
-server.listen(port, "127.0.0.1", () => {
-  console.log(`Fridge Display is running at http://127.0.0.1:${server.address().port}`);
-});
+function send(response, status, value) {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  response.end(JSON.stringify(value));
+}
+
+export function createApp({
+  database,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  providers = configuredProviders(),
+  networkOrigins = () => [],
+  now = () => new Date(),
+} = {}) {
+  const store = openStore(database);
+  householdDay(timeZone, now());
+  const active = new Map();
+  const errors = new Map();
+  const providerChoices = Object.entries(providers).map(([id, { label }]) => ({ id, label }));
+
+  function enrich(entry, provider) {
+    if (!providers[provider] || ["sealed", "opened"].includes(entry.state)) return;
+    const reference = baseProfile(entry);
+    const key = profileKey(entry);
+    if ((reference.guidance && (reference.nutrition || entry.labelNutrition)) ||
+      store.hasCache(entry) || active.has(key)) return;
+    if (active.size >= 4) {
+      if (errors.size >= 100) errors.clear();
+      errors.set(key, "Lookup busy. Edit and save this batch to retry.");
+      return;
+    }
+
+    errors.delete(key);
+    const task = Promise.resolve().then(() => providers[provider].lookup(entry))
+      .then((match) => store.cache(entry, match))
+      .catch(() => {
+        if (errors.size >= 100) errors.clear();
+        errors.set(key, "AI lookup unavailable. Edit and save this batch to retry.");
+      }).finally(() => active.delete(key));
+    active.set(key, task);
+  }
+
+  const server = createServer(async (request, response) => {
+    response.setHeader("Cache-Control", "no-store");
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    response.setHeader("Referrer-Policy", "no-referrer");
+    response.setHeader("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+
+    try {
+      const url = new URL(request.url, "http://localhost");
+      const { pathname } = url;
+      const method = request.method;
+      if (!pathname.startsWith("/api/")) {
+        const asset = assets.get(pathname);
+        if (method !== "GET" || !asset) return send(response, 404, { error: "Page not found." });
+        const [file, mime] = asset;
+        const content = await readFile(new URL(file, import.meta.url));
+        response.writeHead(200, { "Content-Type": mime }).end(content);
+        return;
+      }
+
+      const token = request.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1] || "";
+      const role = store.role(token);
+      if (!role) throw new InputError("Open a household link to connect.", 401);
+      const today = householdDay(timeZone, now());
+
+      if (method === "GET" && pathname === "/api/inventory") {
+        const batches = store.inventory().map((batch) => {
+          const key = profileKey(batch);
+          return { ...batch, lookup: active.has(key) ? "Looking up food information…" : errors.get(key) || "" };
+        });
+        const adminFields = role === "admin" ? { providers: providerChoices, recents: store.recents() } : {};
+        return send(response, 200, { role, today, batches, ...adminFields });
+      }
+
+      if (role !== "admin") throw new InputError("This link has display-only access.", 403);
+      if (method === "GET" && pathname === "/api/pair") {
+        return send(response, 200, { ...store.keys, origins: networkOrigins() });
+      }
+      if (method === "GET" && pathname === "/api/catalog") {
+        return send(response, 200, searchFoods((url.searchParams.get("q") || "").slice(0, 100)));
+      }
+      if (method === "POST" && pathname === "/api/demo") {
+        if (store.inventory().length === 0) store.demo(today);
+        return send(response, 200, { ok: true });
+      }
+      if (method === "POST" && pathname === "/api/import") {
+        const input = await body(request);
+        if (!Array.isArray(input) || input.length > 500) throw new InputError("Import up to 500 batches at once.");
+        const entries = input.map((entry) => {
+          if (!idPattern.test(entry?.id || "") && !/^[0-9a-f]{1,8}(?:-[0-9a-f]{1,8}){3}$/i.test(entry?.id || "")) {
+            throw new InputError("Invalid legacy batch ID.");
+          }
+          return { ...validateEntry(entry, today), id: `legacy-${entry.id}`, sample: entry.sample === true, revision: 1 };
+        });
+        store.import(entries);
+        return send(response, 200, { ok: true });
+      }
+      if (method === "POST" && pathname === "/api/batches") {
+        const input = await body(request);
+        const entry = validateEntry(input, today);
+        if (!idPattern.test(input.id || "")) throw new InputError("Invalid batch ID.");
+        if (input.provider && !Object.hasOwn(providers, input.provider)) throw new InputError("Choose a configured provider.");
+        const created = store.add(entry, input.id);
+        if (created) enrich(entry, input.provider);
+        return send(response, created ? 201 : 200, { id: input.id });
+      }
+      const batchId = pathname.match(/^\/api\/batches\/([a-z0-9-]{1,50})$/i)?.[1];
+      if (batchId && method === "PATCH") {
+        const input = await body(request);
+        const entry = validateEntry(input, today);
+        if (input.provider && !Object.hasOwn(providers, input.provider)) throw new InputError("Choose a configured provider.");
+        store.edit(batchId, entry, input.revision);
+        enrich(entry, input.provider);
+        return send(response, 200, { id: batchId });
+      }
+      if (batchId && method === "DELETE") {
+        store.remove(batchId);
+        return send(response, 200, { ok: true });
+      }
+      return send(response, 404, { error: "Endpoint not found." });
+    } catch (error) {
+      if (error instanceof InputError) return send(response, error.status, { error: error.message });
+      console.error("Request failed:", error.name);
+      return send(response, 500, { error: "The server could not complete the request." });
+    }
+  });
+
+  server.once("close", () => Promise.allSettled([...active.values()]).then(() => store.close()));
+  return { server, keys: store.keys };
+}
+
+async function start() {
+  const host = process.env.HOST || "127.0.0.1";
+  const port = Number(process.env.PORT || 4173);
+  const database = resolve(process.env.FRIDGE_DB || "data/fridge.sqlite");
+  await mkdir(dirname(database), { recursive: true });
+  function networkOrigins() {
+    if (host === "127.0.0.1" || host === "localhost") return [];
+    const addresses = host === "0.0.0.0"
+      ? Object.values(networkInterfaces()).flat().filter((item) => item.family === "IPv4" && !item.internal).map((item) => item.address)
+      : [host];
+    return [...new Set(addresses)].map((address) => deviceOrigin(address, server.address().port));
+  }
+  const { server, keys } = createApp({ database, timeZone: process.env.TIME_ZONE, networkOrigins });
+  server.listen(port, host, () => {
+    const origin = deviceOrigin(host === "0.0.0.0" ? "127.0.0.1" : host, server.address().port);
+    console.log(`\nFridge Display\n  Manage:  ${origin}/#key=${keys.admin}\n  Display: ${origin}/?view=display#key=${keys.display}`);
+    for (const address of networkOrigins()) console.log(`  Wi-Fi:   ${address}`);
+    console.log("  Keep your household links private.\n");
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await start();
