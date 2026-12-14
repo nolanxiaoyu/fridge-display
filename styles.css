@@ -105,6 +105,10 @@ small, .optional { font-weight: 400; color: var(--muted); }
 .optional { display: contents; }
 .suggestions { margin-top: -7px; }
 .pair-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; margin-block: 14px; }
+.pair-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.pair-codes figure { margin: 0; padding: 8px; text-align: center; border: 1px solid var(--line); border-radius: 8px; }
+.pair-codes canvas { display: block; width: min(100%, 180px); height: auto; margin: auto; image-rendering: pixelated; }
+.pair-codes figcaption { font-size: .875rem; font-weight: 650; }
 #pair-dialog > p, #pair-dialog > label { margin-top: 14px; }
 #details-body { display: grid; gap: 13px; margin-block: 12px; }
 #details-body section { display: grid; gap: 4px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; }

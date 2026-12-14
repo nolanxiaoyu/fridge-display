@@ -363,10 +363,47 @@ function selectFilter(value) {
   if (inventory) render();
 }
 
-function updatePairLinks() {
+async function updatePairLinks() {
   const origin = byId("pair-origin").value;
   byId("phone-link").value = `${origin}/#key=${pairing.admin}`;
   byId("screen-link").value = `${origin}/?view=display#key=${pairing.display}`;
+  const codes = byId("pair-codes");
+  codes.hidden = true;
+  const status = byId("pair-status");
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
+  status.textContent = loopback ? "Choose a Wi-Fi address. If none is listed, run npm run start:lan on your computer." : "";
+  if (loopback) return;
+  try {
+    const { default: qrcode } = await import("./qrcode.mjs");
+    if (byId("pair-origin").value !== origin) return;
+    for (const role of ["phone", "screen"]) {
+      const qr = qrcode(0, "M");
+      qr.addData(byId(`${role}-link`).value);
+      qr.make();
+      drawQr(byId(`${role}-qr`), qr);
+    }
+    codes.hidden = false;
+  } catch {
+    if (byId("pair-origin").value === origin) {
+      status.textContent = "QR codes are unavailable. You can still copy the links below.";
+    }
+  }
+}
+
+function drawQr(canvas, qr) {
+  const modules = qr.getModuleCount();
+  const quiet = 4;
+  const scale = 6;
+  canvas.width = canvas.height = (modules + quiet * 2) * scale;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = "#000";
+  for (let row = 0; row < modules; row += 1) {
+    for (let col = 0; col < modules; col += 1) {
+      if (qr.isDark(row, col)) context.fillRect((col + quiet) * scale, (row + quiet) * scale, scale, scale);
+    }
+  }
 }
 
 function connect(link) {
@@ -416,8 +453,6 @@ byId("pair-button").addEventListener("click", async () => {
     const select = byId("pair-origin");
     select.replaceChildren(...options.map((origin) => new Option(origin)));
     select.value = currentIsLocal ? pairing.origins[0] || location.origin : location.origin;
-    byId("pair-status").textContent = currentIsLocal && !pairing.origins.length
-      ? "Enable Wi-Fi access on the server to pair other devices." : "";
     updatePairLinks();
     pairDialog.showModal();
   } catch (error) { notice(error.message); }

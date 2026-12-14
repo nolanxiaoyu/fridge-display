@@ -37,6 +37,9 @@ test("phone and display share an inventory with different permissions", async (t
     body: payload === undefined ? undefined : JSON.stringify(payload),
   });
   assert.equal((await request("other", "inventory")).status, 401);
+  assert.deepEqual(await (await request("admin", "session")).json(), { role: "admin" });
+  assert.deepEqual(await (await request("display", "session")).json(), { role: "display" });
+  assert.equal((await request("other", "session")).status, 401);
   assert.equal((await request("display", "pair")).status, 403);
   assert.equal((await request("display", "batches", "POST", { ...fresh, id: ids[0] })).status, 403);
   assert.equal((await request("admin", "batches", "POST", { ...fresh, id: ids[0] })).status, 201);

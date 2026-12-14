@@ -109,8 +109,12 @@
   </dialog>
   <dialog id="pair-dialog" class="dialog">
     <div class="dialog-heading"><h2>Pair a device</h2><button class="icon-button" data-close type="button" aria-label="Close">×</button></div>
-    <p>Open one of these private links on a device that can reach your fridge server.</p>
+    <p>In the Android app, tap <strong>Scan pairing QR</strong>. You can also copy a link to use a browser.</p>
     <label>Server address<select id="pair-origin"></select></label>
+    <div id="pair-codes" class="pair-codes" hidden>
+      <figure><canvas id="phone-qr" role="img" aria-label="Phone pairing QR code"></canvas><figcaption>Phone · edit inventory</figcaption></figure>
+      <figure><canvas id="screen-qr" role="img" aria-label="Screen pairing QR code"></canvas><figcaption>Fridge screen · view only</figcaption></figure>
+    </div>
     <div class="pair-row"><label>Phone · edit inventory<input id="phone-link" readonly></label><button class="button secondary" data-copy="phone-link">Copy</button></div>
     <div class="pair-row"><label>Fridge screen · view only<input id="screen-link" readonly></label><button class="button secondary" data-copy="screen-link">Copy</button></div>
     <p id="pair-status" role="status"></p>

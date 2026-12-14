@@ -14,17 +14,28 @@ Fridge Display is a self-hosted grocery inventory for your phone and a screen by
 
 ### Start on one computer
 
-Install Node.js 24 or later and run these commands from the repository directory. No package installation is needed.
+Install Node.js 24 or later and run these commands from the repository directory. The install step is needed once to enable pairing QR codes.
 
 ```sh
+npm ci
 npm start
 ```
 
 Open the **Manage** link printed in the terminal. Select **Try sample items** to explore the dashboard, or use **Add food** to start with your own inventory. The sample batches have fictional label dates.
 
+### Android app
+
+Download the Android test APK on your phone from [GitHub Releases](https://github.com/nolanxiaoyu/fridge-display/releases/tag/v1.1.0). Android may ask you to allow installation from the browser or file manager you used to open the APK.
+
+1. On Windows, double-click **Start Fridge Display.cmd**. On macOS or Linux, run `npm ci` once and then `npm run start:lan` in the project directory. Open the **Manage** link.
+2. Connect your phone and computer to the same trusted Wi-Fi or a hotspot that allows them to communicate. Choose **Pair a device** on the computer and select its Wi-Fi address.
+3. Open **Fridge Display** on your Android phone, tap **Scan pairing QR**, and scan the **Phone** code. On an Android tablet used as a fridge display, scan the **Fridge screen** code.
+
+The app remembers the connection and reopens the inventory. Keep the computer running the server while you use the app. If it gets a new Wi-Fi address, open **Connection** in the app and scan a new code. The app uses the same inventory as the browser, and a pairing link can still be pasted if the camera is unavailable.
+
 ### Pair your phone and fridge screen
 
-1. Copy `.env.example` to `.env` and set `HOST=0.0.0.0`. Set `TIME_ZONE=Asia/Shanghai` or your own IANA time zone if the server and household use different zones.
+1. Run `npm run start:lan`. In `.env`, set `TIME_ZONE=Asia/Shanghai` or your own IANA time zone if the server and household use different zones.
 2. Restart the server. Keep the computer and both devices on the same trusted home network, and allow the server port through the local firewall for that network if needed.
 3. Open the terminal's **Manage** link on the server computer. Choose **Pair a device** and pick the server's Wi-Fi address. Open the **Phone** link on your phone and the **Fridge screen** link on the display. Changes usually appear within a few seconds.
 
@@ -48,6 +59,7 @@ Lookups run in the background, and the batch is usable immediately. Built-in ref
 - The database lives in `data/fridge.sqlite` by default. Set `FRIDGE_DB` to override the location. Stop the server before copying the database for a backup.
 - If the earlier browser prototype holds records, open the new app at the same origin and use **Import records from the prototype**. An import can be retried without creating duplicates.
 - Run `npm test` for the local API and data tests. The app uses plain HTML, CSS, JavaScript, and Node's built-in SQLite driver.
+- Build the Android client in Android Studio by opening `android/`, or run `./gradlew assembleDebug` from that directory with Android SDK 35 and Java 17 or later. Pairing uses [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded).
 
 ## 简体中文
 
@@ -60,9 +72,17 @@ Lookups run in the background, and the batch is usable immediately. Built-in ref
 
 ### 本地运行与跨设备配对
 
-安装 Node.js 24 或更新版本，在仓库目录中运行 `npm start`。打开终端显示的 **Manage** 链接。**Try sample items** 可加载带虚构日期的演示数据。
+安装 Node.js 24 或更新版本，在仓库目录中先运行一次 `npm ci` 安装二维码依赖，再运行 `npm start`。打开终端显示的 **Manage** 链接。**Try sample items** 可加载带虚构日期的演示数据。
 
-要让其他设备连入，把 `.env.example` 复制为 `.env`，设置 `HOST=0.0.0.0`，按需设置家庭时区，例如 `TIME_ZONE=Asia/Shanghai`，然后重启。让电脑、手机和屏幕连到同一个可信的家庭网络。在管理页点击 **Pair a device**，选择服务器的 Wi-Fi 地址，把 **Phone** 链接给手机，把 **Fridge screen** 链接给屏幕。通常几秒内就能看到同步结果。
+### Android 应用
+
+在手机上从 [GitHub Releases](https://github.com/nolanxiaoyu/fridge-display/releases/tag/v1.1.0) 下载并安装测试版 APK。Android 可能会提示你允许浏览器或文件管理器安装应用。
+
+1. Windows 双击项目目录中的 **Start Fridge Display.cmd**。macOS 或 Linux 先运行一次 `npm ci`，再运行 `npm run start:lan`。打开终端中的 **Manage** 链接。
+2. 让电脑和手机连到同一可信 Wi-Fi，或使用允许设备互通的手机热点。电脑点 **Pair a device**，选择电脑的 Wi-Fi 地址。
+3. 手机打开 **Fridge Display**，点 **Scan pairing QR**，扫描 **Phone** 二维码。用 Android 平板当显示屏时，扫 **Fridge screen** 二维码。
+
+应用会记住配对，之后打开就能进入库存。使用时让电脑保持运行。若电脑的 Wi-Fi 地址变了，点 App 内的 **Connection** 重新扫码。仍可用浏览器打开配对链接，也可以在 App 中手动粘贴链接。
 
 配对链接包含访问权限，请只给家人。局域网默认使用 HTTP。如果需要远程访问，请放在 HTTPS 反向代理后面。数据保存在服务器的 `data/fridge.sqlite`，备份前先停止服务。
 

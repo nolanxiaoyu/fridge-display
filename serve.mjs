@@ -12,6 +12,7 @@ const assets = new Map([
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/qrcode.mjs", ["node_modules/qrcode-generator/dist/qrcode.mjs", "text/javascript; charset=utf-8"]],
 ]);
 const idPattern = /^[0-9a-f-]{36}$/i;
 const deviceOrigin = (address, port) => `http://${address}:${port}`;
@@ -101,6 +102,10 @@ export function createApp({
       if (!role) throw new InputError("Open a household link to connect.", 401);
       const today = householdDay(timeZone, now());
 
+      if (method === "GET" && pathname === "/api/session") {
+        return send(response, 200, { role });
+      }
+
       if (method === "GET" && pathname === "/api/inventory") {
         const batches = store.inventory().map((batch) => {
           const key = profileKey(batch);
@@ -168,7 +173,7 @@ export function createApp({
 }
 
 async function start() {
-  const host = process.env.HOST || "127.0.0.1";
+  const host = process.argv.includes("--lan") ? "0.0.0.0" : process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT || 4173);
   const database = resolve(process.env.FRIDGE_DB || "data/fridge.sqlite");
   await mkdir(dirname(database), { recursive: true });
