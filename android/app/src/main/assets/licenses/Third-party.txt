@@ -1,0 +1,26 @@
+Fridge Display for Android
+Third-party components retain their own licenses and terms.
+
+Vosk Android 0.3.75 and vosk-model-small-cn-0.22
+Alpha Cephei Inc. and Vosk contributors, Apache License 2.0
+https://github.com/alphacep/vosk-api
+https://alphacephei.com/vosk/models
+
+Java Native Access 5.18.1
+JNA contributors, Apache License 2.0 option
+https://github.com/java-native-access/jna
+
+ZXing core 3.4.1
+ZXing authors, Apache License 2.0
+https://github.com/zxing/zxing
+
+AndroidX and Kotlin
+Android Open Source Project and JetBrains contributors, Apache License 2.0
+https://developer.android.com/jetpack/androidx
+https://github.com/JetBrains/kotlin
+
+The Apache license text is in Apache-2.0.txt alongside this file.
+
+Google ML Kit Text Recognition (Chinese script) 16.0.1
+https://developers.google.com/ml-kit/terms
+https://developers.google.com/ml-kit/vision/text-recognition/v2/android

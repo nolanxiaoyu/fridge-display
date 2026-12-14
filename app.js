@@ -1,5 +1,9 @@
 import { batchStatus, matchesFood, parseGroceries, useOne } from "./lib/inventory.mjs";
 import { findFood } from "./lib/foods.mjs";
+import { receiptList, speechList } from "./lib/capture.mjs";
+
+const onPhone = location.origin === "https://appassets.androidplatform.net";
+const phone = onPhone ? await import("./lib/local.mjs") : null;
 
 const byId = (id) => document.getElementById(id);
 const form = byId("food-form");
@@ -38,7 +42,7 @@ if (incomingKey) {
   writeStorage(storageKey, incomingKey);
   history.replaceState(null, "", location.pathname + location.search);
 }
-let key = incomingKey || readStorage(storageKey);
+let key = onPhone ? "local" : incomingKey || readStorage(storageKey);
 let inventory = null;
 let filter = "all";
 let due = "all";
@@ -60,6 +64,7 @@ function notice(message = "") {
 }
 
 async function api(path, options = {}) {
+  if (onPhone) return phone.localApi(path, options, viewParam === "display");
   const headers = { Authorization: `Bearer ${key || ""}` };
   if (options.body) headers["Content-Type"] = "application/json";
   if (path === "inventory" && inventoryTag) headers["If-None-Match"] = inventoryTag;
@@ -96,7 +101,8 @@ function render() {
   byId("dashboard").hidden = false;
   byId("header-actions").hidden = isDisplay;
   byId("screen-actions").hidden = !isDisplay;
-  byId("manage-link").hidden = !readStorage("fridge-phone-key");
+  byId("manage-link").hidden = !onPhone && !readStorage("fridge-phone-key");
+  byId("pair-button").hidden = byId("disconnect").hidden = onPhone;
   byId("fullscreen").hidden = !document.fullscreenEnabled;
   byId("import-button").hidden = isDisplay || !readStorage(legacyKey);
   byId("clear-demo").hidden = !batches.some(batch => batch.sample);
@@ -122,7 +128,7 @@ function render() {
   byId("empty-title").textContent = batches.length ? "No matching food" : isDisplay ? "Your fridge is empty" : "What’s in your fridge?";
   byId("empty-help").textContent = batches.length ? "Try a different name, date or storage location." :
     isDisplay ? "New foods appear here when a household member adds them." : "Start with a common food or add your whole shopping list.";
-  byId("demo-button").hidden = batches.length > 0;
+  byId("demo-button").hidden = onPhone || batches.length > 0;
   byId("starters").hidden = isDisplay || batches.length > 0;
   byId("reset-button").hidden = !batches.length;
   const list = byId("batch-list");
@@ -245,7 +251,8 @@ async function refresh() {
     if (sequence < renderedSequence) return;
     renderedSequence = sequence;
     byId("sync").hidden = false;
-    if (byId("sync").textContent !== "Synced") byId("sync").textContent = "Synced";
+    const status = onPhone ? "On phone" : "Synced";
+    if (byId("sync").textContent !== status) byId("sync").textContent = status;
     byId("sync").classList.remove("offline");
     if (!unchanged) {
       inventoryTag = tag;
@@ -258,7 +265,9 @@ async function refresh() {
   } catch (error) {
     if (sequence < renderedSequence) return;
     renderedSequence = sequence;
-    if (error.status === 401) {
+    if (onPhone) {
+      notice("Could not read phone storage. Check available space and reopen the app.");
+    } else if (error.status === 401) {
       key = null;
       writeStorage(storageKey, null);
       showConnect();
@@ -500,6 +509,7 @@ document.querySelectorAll("[data-copy]").forEach((button) => button.addEventList
 }));
 byId("display-link").addEventListener("click", async (event) => {
   event.preventDefault();
+  if (onPhone) return location.assign("?view=display");
   try {
     const links = await api("pair");
     location.assign(`?view=display#key=${links.display}`);
@@ -617,14 +627,18 @@ function listStep(reviewing) {
   listInput.disabled = reviewing;
   bulk.scrollTop = 0;
 }
-byId("bulk-button").onclick = () => {
-  listInput.value = "";
+function openList(text = "", kind = "list") {
+  listInput.value = text;
+  byId("bulk-title").textContent = kind === "receipt" ? "Check receipt" : kind === "voice" ? "Check voice entry" : "Add a grocery list";
+  byId("draft-help").textContent = kind === "list" ? "Review up to 30 foods before saving. No AI requests."
+    : "Check the names and quantities. Remove any prices or extra lines. Nothing is saved yet.";
   byId("bulk-date").value = byId("bulk-date").max = inventory.today;
   review.replaceChildren();
   listStep(false);
   bulk.showModal();
-  listInput.focus();
-};
+  if (!text) listInput.focus();
+}
+byId("bulk-button").onclick = () => openList();
 byId("back-list").onclick = () => {
   if (!listInput.disabled) return bulk.close();
   review.replaceChildren();
@@ -685,8 +699,28 @@ byId("bulk-form").onsubmit = async event => {
 };
 
 await refresh();
+// Only a user action in Android initiates capture. There is no WebView-to-native bridge.
+window.fridgeCapture = (kind, text) => {
+  if (inventory?.role !== "admin" || document.querySelector("dialog[open]")) return false;
+  if (kind === "copy" && onPhone) {
+    api("copy", { method: "POST", body: text }).then(async result => {
+      resetFilters();
+      await refresh();
+      toast(result.added + " new batches copied to this phone");
+    }).catch(error => toast(error.message));
+    return true;
+  }
+  const voice = kind === "voice" || kind === "mandarin";
+  const draft = voice ? speechList(text, kind === "mandarin") : receiptList(text);
+  openList(draft, voice ? "voice" : "receipt");
+  if (voice) byId("draft-help").textContent = "Check the suggested units. Original transcript — " + text;
+  if (!draft) byId("draft-help").textContent = "No items found. Try a closer photo or type the items.";
+  return true;
+};
+window.dispatchEvent(new Event("fridge-ready"));
 async function poll() {
   if (pollRunning || !key || document.hidden) return;
+  if (onPhone && inventory?.today === phone.phoneDay()) return;
   pollRunning = true;
   try { await refresh(); }
   finally { pollRunning = false; }

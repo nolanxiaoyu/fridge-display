@@ -16,6 +16,7 @@ const assets = new Map([
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
   ["/lib/foods.mjs", ["lib/foods.mjs", "text/javascript; charset=utf-8"]],
   ["/lib/inventory.mjs", ["lib/inventory.mjs", "text/javascript; charset=utf-8"]],
+  ["/lib/capture.mjs", ["lib/capture.mjs", "text/javascript; charset=utf-8"]],
   ["/groceries.svg", ["groceries.svg", "image/svg+xml"]],
   ["/icons.svg", ["icons.svg", "image/svg+xml"]],
   ["/fridge.svg", ["fridge.svg", "image/svg+xml"]],

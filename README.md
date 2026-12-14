@@ -6,7 +6,7 @@
 
 ## English
 
-Fridge Display is a self-hosted grocery inventory for your phone and a screen by your fridge. The idea started late on November 23, when a carton of eggs had been in the fridge for nearly a month.
+Track groceries on an Android phone, or share a self-hosted inventory with a screen by your fridge. The idea started late on November 23, when a carton of eggs had been in the fridge for nearly a month.
 
 - Log or edit a grocery batch on your phone. Use a separate, read-only display link on an old phone, tablet, or touch screen.
 - See how long each batch has been stored, when its package date is approaching, and which storage references need a reminder.
@@ -14,9 +14,22 @@ Fridge Display is a self-hosted grocery inventory for your phone and a screen by
 - Use **Buy again** to re-add a recent purchase with today's date and a blank package date. Both devices use the same SQLite database.
 - Common foods come with built-in references. Optionally enable DeepSeek or Doubao to fill gaps for unfamiliar foods. Results are cached by food, storage location, and condition.
 
-### Daily shortcuts in 1.2
+### Android 1.3 · No computer required
 
-**Upgrading from 1.1.1?** Stop the previous server with Ctrl+C, update the project files and start it again in the same folder. Refresh browser tabs or reopen Android 1.1.1. The app loads the new interface from the computer. Keep your existing database, pairing keys and local settings.
+[Download the Android test APK](https://github.com/nolanxiaoyu/fridge-display/releases/download/v1.3.0/Fridge-Display-1.3.0.apk) · Android 8+ with a current Android System WebView. Install over 1.1.1 to keep the pairing. The APK includes the web interface, food catalog, receipt recognition and Mandarin speech models.
+
+1. Select **Use this phone** on the setup screen. If already connected, tap **Connection** first. **On phone** means your inventory is stored in the app's private IndexedDB on this phone. Closing the app or restarting the device keeps it. Clearing app data or uninstalling deletes it.
+2. Tap **Receipt** to photograph a receipt or select an image. The on-device [ML Kit](https://developers.google.com/ml-kit/vision/text-recognition/v2/android) reader extracts Chinese and Latin text. Check for missing quantities, stray prices and missed lines. For best results keep the paper flat and include both the names and amounts.
+3. Tap **Voice → 中文 · Offline Mandarin** and allow microphone access. Wait for the listening prompt, say “十二个鸡蛋，五个苹果，五百克猪里脊”, then tap **Done**. [Vosk](https://alphacephei.com/vosk/models) processes up to 30 seconds locally without saving the recording. The first use unpacks the model. System speech (Chinese or English) and keyboard dictation are optional alternatives that may send audio to your provider.
+4. Both capture paths open an editable draft. Check names and units against the receipt or transcript. Tap **Review list** to edit quantities, locations, conditions and label dates. **Save list** adds the reviewed batches. Use at most 30 lines per save.
+
+<img src="docs/receipt.png" alt="Receipt draft in airplane mode" width="280">
+
+**Switching modes.** Phone and computer inventories are separate. To bring over existing data, first pair as a phone, then choose **Connection → Copy from computer** while the computer is online. It copies missing non-sample batches once, including entered nutrition, skipping IDs already present. It does not copy API keys, AI caches or later edits. To resume shared editing, choose **Connection → Reconnect**. Shared mode needs the server running. Update the desktop files to 1.3 for receipt and voice drafts in shared mode. Only pass reviewed text to a trusted paired page.
+
+### Daily shortcuts
+
+To update the desktop app, stop the old server with Ctrl+C, update the code in place and start it again. Preserve the data directory and local settings.
 
 - **Add list** accepts up to 30 foods, separated by commas or newlines. Try `12 eggs, 5个苹果, 500 g Salmon`. Check each quantity, condition, location and optional label date, then save everything together. The list uses local data only. To request an AI lookup, edit an individual batch.
 - **Use one** subtracts a whole item without changing the saved purchase quantity. For weights and partial amounts, edit the batch. **Finished** removes the batch. Tap **Undo** within 12 seconds to reverse the last quick action while the server is running.
@@ -35,9 +48,9 @@ npm start
 
 Open the **Manage** link printed in the terminal. Select **Try sample items** to explore the dashboard, or use **Add food** to start with your own inventory. The sample batches have fictional label dates.
 
-### Android app
+### Optional computer pairing
 
-Download the Android test APK on your phone from [GitHub Releases](https://github.com/nolanxiaoyu/fridge-display/releases/tag/v1.1.1). Android may ask you to allow installation from the browser or file manager you used to open the APK.
+Download the Android test APK on your phone from [GitHub Releases](https://github.com/nolanxiaoyu/fridge-display/releases/tag/v1.3.0). Android may ask you to allow installation from the browser or file manager you used to open the APK.
 
 1. On Windows, double-click **Start Fridge Display.cmd** in File Explorer. It opens the management page and reuses an existing Wi-Fi server for this inventory. On macOS or Linux, run `npm ci` once and then `npm run start:lan` in the project directory. Open the **Manage** link.
 2. Connect your phone and computer to the same trusted Wi-Fi or a hotspot that allows them to communicate. Choose **Pair a device** on the computer and select its Wi-Fi address.
@@ -71,7 +84,7 @@ Lookups run in the background, and the batch is usable immediately. Built-in ref
 - The database lives in `data/fridge.sqlite` by default. Set `FRIDGE_DB` to override the location. Stop the server before copying the database for a backup.
 - If the earlier browser prototype holds records, open the new app at the same origin and use **Import records from the prototype**. An import can be retried without creating duplicates.
 - Run `npm test` for the local API and data tests. The app uses plain HTML, CSS, JavaScript, and Node's built-in SQLite driver.
-- Build the Android client in Android Studio by opening `android/`, or run `./gradlew assembleDebug` from that directory with Android SDK 35 and Java 17 or later. The app reads QR images locally using [ZXing core](https://github.com/zxing/zxing).
+- Build the Android client in Android Studio by opening `android/`, or run `./gradlew assembleDebug` from that directory with Android SDK 35 and Java 17 or later. The first build downloads the checksum-pinned Mandarin model (about 42 MB). It uses the Apache 2.0 small Chinese model 0.22. See [third-party notices](android/app/src/main/assets/licenses/Third-party.txt). The app reads QR images locally using [ZXing core](https://github.com/zxing/zxing).
 
 ## 简体中文
 
@@ -82,9 +95,19 @@ Lookups run in the background, and the batch is usable immediately. Built-in ref
 - 通过 **Buy again** 快速登记常买的食品，沿用上次的名称和数量，存入日设为今天，包装日期留空。
 - 手机和显示器共享 SQLite 库存。内置食品资料和 AI 查询缓存可重复使用。
 
-### 1.2 版日常操作
+### Android 1.3 独立版
 
-从 1.1.1 升级时，在旧服务窗口按 Ctrl+C 停止服务，在原目录更新代码，再双击 **Start Fridge Display.cmd**。刷新电脑网页，手机重新打开 Android 1.1.1 应用即可加载新界面。原有库存、配对密钥和本地设置可继续使用。
+[下载 Android 测试版 APK](https://github.com/nolanxiaoyu/fridge-display/releases/download/v1.3.0/Fridge-Display-1.3.0.apk)。适用于 Android 8 及以上，请保持 Android System WebView 更新。已安装 1.1.1 的用户可直接覆盖安装。
+
+1. 在启动页点 **Use this phone**。已配对时先点 **Connection**。顶部显示 **On phone** 后，电脑关机、手机断网也能使用。库存保存在应用私有的 IndexedDB 中，重启后仍保留。卸载应用或清除应用数据会删除手机库存。
+2. 点 **Receipt**，选择 **Take a photo** 拍小票，或选择 **Choose an image** 导入图片。尽量平铺小票，完整拍下商品和数量。手机本地识别中英文，请核对漏行、金额和数量。
+3. 点 **Voice → 中文 · Offline Mandarin**，允许麦克风权限。首次使用需解压模型，等出现 Listening 再说“十二个鸡蛋，五个苹果，五百克猪里脊”，说完点 **Done**。离线普通话录入每次最长 30 秒，录音只在内存中处理。也可以选中英文系统语音或键盘听写，这些服务可能联网处理音频。
+4. 识别结果先进入草稿。核对文字和单位，再点 **Review list** 调整数量、冷藏或冷冻、食品状态和日期，最后点 **Save list** 入库。每次最多 30 条。
+5. 如果要带走现有电脑库存，先用手机编辑权限配对，在电脑服务运行时点 **Connection → Copy from computer**。只复制手机中缺少的非样例批次和手填营养数据，跳过相同 ID。手机和电脑之后各自保存，后续改动不会自动合并。需要家庭同步时点 **Connection → Reconnect** 回到共享模式。共享模式下使用识别功能需更新电脑端至 1.3，向配对页面提供文字前请先删去隐私信息。
+
+### 日常操作
+
+更新电脑端时，在旧服务窗口按 Ctrl+C 停止服务，在原目录更新代码，保留数据目录和本地配置，再双击 **Start Fridge Display.cmd**。
 
 - **Add list** 可以粘贴最多 30 条食品，用逗号或换行分隔，例如 `12个鸡蛋，5个苹果，500g猪里脊`。核对数量、状态、存放位置和可选的包装日期后，点 **Save list** 整批保存。批量录入只使用本地资料，需要 AI 补充时可单独编辑该批食品。
 - **Use one** 扣减一个，不改变复购数量。重量或部分用量可在详情页修改。**Finished** 移除整批，服务运行时可在 12 秒内点 **Undo** 撤销上一次快捷操作。
@@ -96,9 +119,9 @@ Lookups run in the background, and the batch is usable immediately. Built-in ref
 
 安装 Node.js 24 或更新版本，在仓库目录中先运行一次 `npm ci` 安装二维码依赖，再运行 `npm start`。打开终端显示的 **Manage** 链接。**Try sample items** 可加载带虚构日期的演示数据。
 
-### Android 应用
+### 可选的电脑配对
 
-在手机上从 [GitHub Releases](https://github.com/nolanxiaoyu/fridge-display/releases/tag/v1.1.1) 下载并安装测试版 APK。Android 可能会提示你允许浏览器或文件管理器安装应用。
+在手机上从 [GitHub Releases](https://github.com/nolanxiaoyu/fridge-display/releases/tag/v1.3.0) 下载并安装测试版 APK。Android 可能会提示你允许浏览器或文件管理器安装应用。
 
 1. Windows 在文件资源管理器里双击 **Start Fridge Display.cmd**，脚本会打开管理页，重复双击会复用已经运行的局域网服务。macOS 或 Linux 先运行一次 `npm ci`，再运行 `npm run start:lan`，打开终端中的 **Manage** 链接。
 2. 让电脑和手机连到同一可信 Wi-Fi，或使用允许设备互通的手机热点。电脑点 **Pair a device**，选择电脑的 Wi-Fi 地址。

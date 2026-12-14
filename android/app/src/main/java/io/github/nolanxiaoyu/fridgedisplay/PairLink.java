@@ -11,7 +11,7 @@ record PairLink(URI origin, String key, boolean display) {
         var path = input.getRawPath();
         var query = input.getRawQuery();
         var fragment = input.getRawFragment();
-        if ((!scheme.equals("https") && !scheme.equals("http")) || host == null
+        if ((!scheme.equals("https") && !scheme.equals("http")) || host == null || host.equalsIgnoreCase("appassets.androidplatform.net")
                 || input.getRawUserInfo() != null || input.getPort() == 0 || input.getPort() > 65535
                 || (!path.isEmpty() && !path.equals("/") && !path.equals("/index.html"))
                 || (query != null && !query.equals("view=display"))
