@@ -1,3 +1,6 @@
+import { batchStatus, matchesFood, parseGroceries, useOne } from "./lib/inventory.mjs";
+import { findFood } from "./lib/foods.mjs";
+
 const byId = (id) => document.getElementById(id);
 const form = byId("food-form");
 const fields = form.elements;
@@ -13,7 +16,6 @@ const dateFormat = new Intl.DateTimeFormat("en", {
 const labelNames = { "use-by": "Use by", "best-before": "Best before", expiration: "Expiration", label: "Label date" };
 const conditionNames = { unknown: "Unspecified", raw: "Raw / fresh", cooked: "Cooked", sealed: "Sealed package", opened: "Opened package" };
 const nutrientNames = ["kcal", "protein", "carbs", "fat"];
-const dayNumber = (date) => Date.parse(`${date}T00:00:00Z`) / 86_400_000;
 const formatDate = (date) => dateFormat.format(new Date(`${date}T00:00:00Z`));
 const days = (count) => `${count} ${count === 1 ? "day" : "days"}`;
 const titleCase = (text) => text[0].toUpperCase() + text.slice(1);
@@ -39,6 +41,9 @@ if (incomingKey) {
 let key = incomingKey || readStorage(storageKey);
 let inventory = null;
 let filter = "all";
+let due = "all";
+let pairRole = "phone";
+let inventoryTag = null;
 let editing = null;
 let selected = null;
 let pendingId = null;
@@ -57,39 +62,26 @@ function notice(message = "") {
 async function api(path, options = {}) {
   const headers = { Authorization: `Bearer ${key || ""}` };
   if (options.body) headers["Content-Type"] = "application/json";
+  if (path === "inventory" && inventoryTag) headers["If-None-Match"] = inventoryTag;
   const response = await fetch(`api/${path}`, { ...options, headers, signal: AbortSignal.timeout(8000) });
+  if (response.status === 304) return { unchanged: true };
   const data = await response.json();
   if (!response.ok) {
     const error = new Error(data.error);
     error.status = response.status;
     throw error;
   }
-  return data;
+  return path === "inventory" ? { data, tag: response.headers.get("etag") } : data;
 }
 
 function showConnect() {
   inventory = null;
+  inventoryTag = null;
+  byId("screen-actions").hidden = byId("sync").hidden = byId("toast").hidden = true;
   byId("connect").hidden = false;
   byId("dashboard").hidden = true;
   byId("header-actions").hidden = true;
-  for (const dialog of [editor, details, pairDialog]) if (dialog.open) dialog.close();
-}
-
-function batchStatus(batch) {
-  const elapsed = Math.max(0, dayNumber(inventory.today) - dayNumber(batch.storedOn));
-  if (batch.packageDate) {
-    const remaining = dayNumber(batch.packageDate) - dayNumber(inventory.today);
-    const text = remaining < 0 ? `${days(-remaining)} past label date`
-      : remaining === 0 ? "Label date today" : `${days(remaining)} to label date`;
-    return { elapsed, remaining, text, past: remaining < 0, soon: remaining >= 0 && remaining <= 3 };
-  }
-  const reminder = batch.profile.guidance?.reminderDays;
-  if (!batch.sample && Number.isInteger(reminder)) {
-    const remaining = reminder - elapsed;
-    const text = remaining <= 0 ? "Review storage today" : `Review in ${days(remaining)}`;
-    return { elapsed, remaining, text, soon: remaining <= 3 };
-  }
-  return { elapsed, remaining: Infinity, text: "No label date" };
+  for (const dialog of [editor, details, pairDialog, bulk]) if (dialog.open) dialog.close();
 }
 
 function render() {
@@ -97,31 +89,49 @@ function render() {
   const isDisplay = role === "display";
   document.body.classList.toggle("display", isDisplay);
   byId("title").textContent = isDisplay ? "Fridge overview" : "Your fridge";
-  byId("today").textContent = formatDate(today);
+  byId("today").textContent = new Intl.DateTimeFormat("en", {
+    weekday: "long", month: "long", day: "numeric", timeZone: "UTC",
+  }).format(new Date(today));
   byId("connect").hidden = true;
   byId("dashboard").hidden = false;
   byId("header-actions").hidden = isDisplay;
+  byId("screen-actions").hidden = !isDisplay;
+  byId("manage-link").hidden = !readStorage("fridge-phone-key");
+  byId("fullscreen").hidden = !document.fullscreenEnabled;
   byId("import-button").hidden = isDisplay || !readStorage(legacyKey);
-
-  const sorted = batches.map((batch) => ({ batch, status: batchStatus(batch) }))
-    .sort((a, b) => a.status.remaining - b.status.remaining || a.batch.storedOn.localeCompare(b.batch.storedOn));
+  byId("clear-demo").hidden = !batches.some(batch => batch.sample);
+  const sorted = batches.map(batch => ({ batch, status: batchStatus(batch, today) }));
   byId("count").textContent = batches.length;
   byId("soon").textContent = sorted.filter(({ status }) => status.soon).length;
   byId("past").textContent = sorted.filter(({ status }) => status.past).length;
 
-  const visible = sorted.filter(({ batch }) => filter === "all" || batch.storage === filter);
+  const search = byId("search").value;
+  const sort = byId("sort").value;
+  const visible = sorted.filter(({ batch, status }) => (filter === "all" || batch.storage === filter)
+    && (due === "all" || status[due]) && (!search || matchesFood(batch.name, search)));
+  visible.sort((a, b) => {
+    const age = b.status.elapsed - a.status.elapsed;
+    if (sort === "name") return a.batch.name.localeCompare(b.batch.name);
+    if (sort === "old") return age;
+    if (sort === "new") return -age;
+    return a.status.remaining - b.status.remaining || age;
+  });
+  for (const button of document.querySelectorAll("[data-due]")) button.setAttribute("aria-pressed", button.dataset.due === due);
+  byId("toolbar").hidden = !batches.length && !search;
   byId("empty").hidden = visible.length > 0;
-  byId("empty-title").textContent = batches.length ? "No items here" : "Your fridge is empty";
-  byId("empty-help").textContent = batches.length ? "Choose another storage location." :
-    isDisplay ? "New foods appear here when a household member adds them." : "Add a grocery batch or explore the sample inventory.";
+  byId("empty-title").textContent = batches.length ? "No matching food" : isDisplay ? "Your fridge is empty" : "What’s in your fridge?";
+  byId("empty-help").textContent = batches.length ? "Try a different name, date or storage location." :
+    isDisplay ? "New foods appear here when a household member adds them." : "Start with a common food or add your whole shopping list.";
   byId("demo-button").hidden = batches.length > 0;
+  byId("starters").hidden = isDisplay || batches.length > 0;
+  byId("reset-button").hidden = !batches.length;
   const list = byId("batch-list");
-  const focused = list.contains(document.activeElement) ? document.activeElement.closest(".batch")?.dataset.id : null;
+  const focus = list.contains(document.activeElement) ? document.activeElement : null;
+  const id = focus?.closest(".batch")?.dataset.id;
   list.replaceChildren(...visible.map(({ batch, status }) => renderCard(batch, status)));
-  if (focused) list.querySelector(`[data-id="${focused}"] button`)?.focus({ preventScroll: true });
-  const frequent = recents.length ? recents : batches.filter((batch) => batch.sample).slice(0, 3);
-  byId("frequent").hidden = isDisplay || !frequent.length;
-  byId("frequent-items").replaceChildren(...frequent.map((item) => chip(item.name, () => openEditor(item, false))));
+  if (id) list.querySelector(`[data-id="${id}"] button.${focus.className}`)?.focus({ preventScroll: true });
+  byId("frequent").hidden = isDisplay || !recents.length;
+  byId("frequent-items").replaceChildren(...recents.map(item => chip(item.name, () => openEditor(item, false))));
   if (details.open && selected) renderDetails();
 }
 
@@ -130,6 +140,12 @@ function renderCard(batch, status) {
   row.dataset.id = batch.id;
   const set = (selector, value) => { row.querySelector(selector).textContent = value; };
   set(".food-icon", batch.profile.icon);
+  row.dataset.tone = status.past ? "past" : status.soon ? "soon" : "later";
+  const one = row.querySelector(".use-one");
+  const next = useOne(batch.quantity);
+  one.hidden = !next;
+  one.onclick = () => consume(batch, next);
+  row.querySelector(".finish").onclick = () => consume(batch);
   set(".batch-name", batch.name);
   set(".batch-quantity", [batch.quantity, titleCase(batch.storage), batch.sample ? "Sample" : ""].filter(Boolean).join(" · "));
   set(".batch-age", status.elapsed === 0 ? "Stored today" : `Stored ${days(status.elapsed)}`);
@@ -187,7 +203,7 @@ function renderDetails() {
   content.replaceChildren();
   paragraph(content, `${batch.quantity} · ${titleCase(batch.storage)} · ${conditionNames[batch.state]}`, "muted");
   const dates = section(content, "Batch dates");
-  paragraph(dates, `Stored on ${formatDate(batch.storedOn)} · ${days(batchStatus(batch).elapsed)} in storage`);
+  paragraph(dates, `Stored on ${formatDate(batch.storedOn)} · ${days(batchStatus(batch, inventory.today).elapsed)} in storage`);
   paragraph(dates, batch.packageDate ? `${labelNames[batch.labelType]} · ${formatDate(batch.packageDate)}` : "No package date recorded.");
   if (batch.sample) paragraph(dates, "Sample batch with fictional dates.", "muted");
 
@@ -225,17 +241,23 @@ async function refresh() {
   if (!key) return showConnect();
   const sequence = ++refreshSequence;
   try {
-    const data = await api("inventory");
+    const { data, tag, unchanged } = await api("inventory");
     if (sequence < renderedSequence) return;
     renderedSequence = sequence;
-    if (JSON.stringify(data) !== JSON.stringify(inventory)) {
+    byId("sync").hidden = false;
+    if (byId("sync").textContent !== "Synced") byId("sync").textContent = "Synced";
+    byId("sync").classList.remove("offline");
+    if (!unchanged) {
+      inventoryTag = tag;
       inventory = data;
       render();
+      tick();
     }
-    if (offline) notice("Reconnected to your fridge.");
+    if (offline) notice();
     offline = false;
   } catch (error) {
     if (sequence < renderedSequence) return;
+    renderedSequence = sequence;
     if (error.status === 401) {
       key = null;
       writeStorage(storageKey, null);
@@ -243,6 +265,8 @@ async function refresh() {
       notice(error.message);
     } else {
       if (!inventory) showConnect();
+      byId("sync").textContent = "Offline";
+      byId("sync").classList.add("offline");
       offline = true;
       notice("Could not reach the fridge server. Retrying automatically.");
     }
@@ -271,14 +295,14 @@ function showFormError(message = "") {
   byId("form-error").textContent = message;
 }
 
-function openEditor(batch, edit) {
+function openEditor(batch, edit, starter = false) {
   if (details.open) details.close();
   form.reset();
   showFormError();
   byId("suggestions").hidden = true;
   editing = edit ? batch : null;
   pendingId = edit ? null : newId();
-  byId("form-title").textContent = edit ? "Edit batch" : batch ? "Add again" : "Add food";
+  byId("form-title").textContent = edit ? "Edit batch" : batch && !starter ? "Add again" : "Add food";
   fields.storedOn.max = inventory.today;
   fields.storedOn.value = edit ? batch.storedOn : inventory.today;
   fields.name.value = batch?.name || "";
@@ -295,7 +319,8 @@ function openEditor(batch, edit) {
     ? saved : (inventory.providers[0]?.id || "");
   byId("provider-field").hidden = inventory.providers.length === 0;
   editor.showModal();
-  fields.name.focus();
+  if (batch && !edit) { fields.quantity.focus(); fields.quantity.select(); }
+  else fields.name.focus();
 }
 
 let suggestionDelay;
@@ -342,10 +367,9 @@ form.addEventListener("submit", async (event) => {
     await api(route, { method: editing ? "PATCH" : "POST",
       body: JSON.stringify({ ...payload, id: pendingId, revision: editing?.revision }),
     });
-    filter = "all";
-    selectFilter(filter);
+    resetFilters();
     editor.close();
-    notice(editing ? "Batch updated." : "Batch added.");
+    toast(editing ? "Batch updated." : "Batch added.");
     await refresh();
   } catch (error) {
     showFormError(error.message);
@@ -365,27 +389,27 @@ function selectFilter(value) {
 
 async function updatePairLinks() {
   const origin = byId("pair-origin").value;
-  byId("phone-link").value = `${origin}/#key=${pairing.admin}`;
-  byId("screen-link").value = `${origin}/?view=display#key=${pairing.display}`;
+  const link = byId("pair-link");
+  link.value = pairRole === "phone" ? `${origin}/#key=${pairing.admin}` : `${origin}/?view=display#key=${pairing.display}`;
+  for (const button of document.querySelectorAll("[data-role]")) button.setAttribute("aria-pressed", button.dataset.role === pairRole);
   const codes = byId("pair-codes");
   codes.hidden = true;
   const status = byId("pair-status");
   const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(new URL(origin).hostname);
   status.textContent = loopback ? "Choose a Wi-Fi address. If none is listed, run npm run start:lan on your computer." : "";
+  byId("pair-row").hidden = loopback;
   if (loopback) return;
   try {
     const { default: qrcode } = await import("./qrcode.mjs");
     if (byId("pair-origin").value !== origin) return;
-    for (const role of ["phone", "screen"]) {
-      const qr = qrcode(0, "M");
-      qr.addData(byId(`${role}-link`).value);
-      qr.make();
-      drawQr(byId(`${role}-qr`), qr);
-    }
+    const qr = qrcode(0, "M");
+    qr.addData(link.value);
+    qr.make();
+    drawQr(byId("pair-qr"), qr);
     codes.hidden = false;
   } catch {
     if (byId("pair-origin").value === origin) {
-      status.textContent = "QR codes are unavailable. You can still copy the links below.";
+      status.textContent = "QR code unavailable. Copy the link below instead.";
     }
   }
 }
@@ -411,7 +435,10 @@ function connect(link) {
       !/^[A-Za-z0-9_-]{43}$/.test(new URLSearchParams(link.hash.slice(1)).get("key") || "")) {
     throw new Error("Enter a valid household link.");
   }
-  location.assign(`${link.origin}/${link.search}${link.hash}`);
+  if (link.origin === location.origin && link.search === location.search) {
+    writeStorage(storageKey, new URLSearchParams(link.hash.slice(1)).get("key"));
+    location.reload();
+  } else location.assign(`${link.origin}/${link.search}${link.hash}`);
 }
 
 byId("connect-form").addEventListener("submit", (event) => {
@@ -448,15 +475,18 @@ editor.addEventListener("close", () => { catalogSequence += 1; });
 byId("pair-button").addEventListener("click", async () => {
   try {
     pairing = await api("pair");
-    const options = [...new Set([location.origin, ...pairing.origins])];
-    const currentIsLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
+    pairRole = "phone";
+    const currentIsLocal = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+    const options = currentIsLocal && pairing.origins.length ? pairing.origins : [...new Set([location.origin, ...pairing.origins])];
     const select = byId("pair-origin");
     select.replaceChildren(...options.map((origin) => new Option(origin)));
-    select.value = currentIsLocal ? pairing.origins[0] || location.origin : location.origin;
     updatePairLinks();
     pairDialog.showModal();
   } catch (error) { notice(error.message); }
 });
+for (const button of document.querySelectorAll("[data-role]")) {
+  button.onclick = () => { pairRole = button.dataset.role; updatePairLinks(); };
+}
 byId("pair-origin").addEventListener("change", updatePairLinks);
 document.querySelectorAll("[data-copy]").forEach((button) => button.addEventListener("click", async () => {
   const field = byId(button.dataset.copy);
@@ -479,21 +509,188 @@ byId("display-link").addEventListener("click", async (event) => {
 const selectedBatch = () => inventory.batches.find(({ id }) => id === selected);
 byId("edit-button").addEventListener("click", () => openEditor(selectedBatch(), true));
 byId("repeat-button").addEventListener("click", () => openEditor(selectedBatch(), false));
-byId("remove-button").addEventListener("click", async () => {
-  const batch = selectedBatch();
-  if (!batch || !confirm(`Remove ${batch.name}?`)) return;
+function resetFilters() {
+  due = "all";
+  byId("search").value = "";
+  selectFilter("all");
+}
+
+let toastTimer;
+function toast(message, action) {
+  const box = byId("toast");
+  clearTimeout(toastTimer);
+  box.querySelector("span").textContent = message;
+  box.hidden = false;
+  const undo = byId("undo");
+  undo.hidden = !action;
+  undo.onclick = async () => {
+    box.hidden = true;
+    try { await action(); await refresh(); }
+    catch (error) { toast(error.message); await refresh(); }
+  };
+  toastTimer = setTimeout(() => { box.hidden = true; }, action ? 12000 : 4000);
+}
+
+const changing = new Set();
+async function consume(batch, remaining) {
+  if (!batch || changing.has(batch.id)) return;
+  changing.add(batch.id);
+  const path = "batches/" + batch.id;
+  const setQuantity = (quantity, revision) => api(path + "/quantity", {
+    method: "PATCH", body: JSON.stringify({ quantity, revision }),
+  });
   try {
-    await api(`batches/${batch.id}`, { method: "DELETE" });
-    details.close();
-    notice("Batch removed.");
+    if (remaining) {
+      const { revision } = await setQuantity(remaining, batch.revision);
+      toast(`${batch.name} · ${remaining} left`, () => setQuantity(batch.quantity, revision));
+    } else {
+      const { token } = await api(path + "?revision=" + batch.revision, { method: "DELETE" });
+      if (details.open && selected === batch.id) details.close();
+      toast(batch.name + " removed", () => api("restore", { method: "POST", body: JSON.stringify({ token }) }));
+    }
+  } catch (error) {
+    if (details.open) details.close();
+    toast(error.message);
+  } finally {
     await refresh();
-  } catch (error) { notice(error.message); }
+    changing.delete(batch.id);
+  }
+}
+
+byId("remove-button").addEventListener("click", () => consume(selectedBatch()));
+byId("clear-demo").addEventListener("click", async () => {
+  if (!confirm("Remove all sample batches? Your own foods will stay.")) return;
+  try { await api("demo", { method: "DELETE" }); resetFilters(); await refresh(); }
+  catch (error) { toast(error.message); }
 });
 
+for (const name of ["Eggs", "Apples", "Salmon", "Beef steak", "Frozen wontons"]) {
+  const food = findFood(name);
+  byId("starters").append(chip(food.icon + " " + name, () => openEditor({
+    name, storage: food.defaultStorage, state: food.defaultState,
+  }, false, true)));
+}
+byId("reset-button").onclick = resetFilters;
+byId("search").oninput = () => render();
+byId("sort").onchange = () => render();
+for (const button of document.querySelectorAll("[data-due]")) {
+  button.onclick = () => {
+    due = due === button.dataset.due ? "all" : button.dataset.due;
+    render();
+  };
+}
+byId("fullscreen").onclick = async () => {
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await document.documentElement.requestFullscreen();
+  } catch { toast("Full screen is unavailable on this device."); }
+};
+function tick() {
+  if (inventory?.role === "display") byId("clock").textContent = " · " + new Date().toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
+}
+setInterval(tick, 15000);
+let startTouch;
+byId("dashboard").addEventListener("touchstart", event => {
+  startTouch = inventory?.role === "display" && event.touches.length === 1 && !event.target.closest("input, select")
+    ? event.touches[0] : null;
+}, { passive: true });
+byId("dashboard").addEventListener("touchend", event => {
+  if (!startTouch || event.touches.length) return;
+  const dx = event.changedTouches[0].clientX - startTouch.clientX;
+  const dy = event.changedTouches[0].clientY - startTouch.clientY;
+  startTouch = null;
+  if (Math.abs(dx) < 65 || Math.abs(dx) < Math.abs(dy) * 2) return;
+  const modes = ["all", "fridge", "freezer"];
+  selectFilter(modes[(modes.indexOf(filter) - Math.sign(dx) + modes.length) % modes.length]);
+});
+
+const bulk = byId("bulk");
+const listInput = byId("grocery-list");
+const review = byId("review-rows");
+const bulkSave = byId("review-button");
+function listStep(reviewing) {
+  byId("paste-step").hidden = reviewing;
+  byId("review-step").hidden = !reviewing;
+  byId("bulk-error").hidden = true;
+  byId("back-list").textContent = reviewing ? "Back" : "Cancel";
+  bulkSave.textContent = reviewing ? "Save list" : "Review list";
+  listInput.disabled = reviewing;
+  bulk.scrollTop = 0;
+}
+byId("bulk-button").onclick = () => {
+  listInput.value = "";
+  byId("bulk-date").value = byId("bulk-date").max = inventory.today;
+  review.replaceChildren();
+  listStep(false);
+  bulk.showModal();
+  listInput.focus();
+};
+byId("back-list").onclick = () => {
+  if (!listInput.disabled) return bulk.close();
+  review.replaceChildren();
+  listStep(false);
+  listInput.focus();
+};
+function reviewRow(item) {
+  const row = document.createElement("fieldset");
+  row.dataset.id = newId();
+  const columns = [["name", "Food"], ["quantity", "Quantity"], ["storage", "Storage"], ["state", "Condition"],
+    ["packageDate", "Package date (optional)"]];
+  for (const [name, title] of columns) {
+    const label = document.createElement("label");
+    label.textContent = title;
+    const field = fields[name].cloneNode(true);
+    field.value = item[name] ?? "";
+    label.append(field);
+    row.append(label);
+  }
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "icon-button";
+  remove.setAttribute("aria-label", "Remove row");
+  remove.textContent = "×";
+  remove.onclick = () => {
+    row.remove();
+    if (!review.children.length) listStep(false);
+  };
+  row.append(remove);
+  return row;
+}
+byId("bulk-form").onsubmit = async event => {
+  event.preventDefault();
+  const errorBox = byId("bulk-error");
+  errorBox.hidden = true;
+  try {
+    if (!listInput.disabled) {
+      const items = parseGroceries(listInput.value);
+      if (!items.length || items.length > 30) throw new Error("Enter 1–30 foods.");
+      review.replaceChildren(...items.map(reviewRow));
+      listStep(true);
+      return;
+    }
+    const entries = [...review.children].map(row => ({
+      ...Object.fromEntries([...row.querySelectorAll("input, select")].map(field => [field.name, field.value])),
+      id: row.dataset.id, storedOn: byId("bulk-date").value,
+    }));
+    bulkSave.disabled = true;
+    await api("groceries", { method: "POST", body: JSON.stringify(entries) });
+    bulk.close();
+    resetFilters();
+    toast(entries.length + (entries.length === 1 ? " batch saved" : " batches saved"));
+    await refresh();
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+  } finally { bulkSave.disabled = false; }
+};
+
 await refresh();
-setInterval(async () => {
-  if (pollRunning || !key) return;
+async function poll() {
+  if (pollRunning || !key || document.hidden) return;
   pollRunning = true;
   try { await refresh(); }
   finally { pollRunning = false; }
-}, 2500);
+}
+setInterval(poll, 2500);
+document.addEventListener("visibilitychange", poll);
+window.addEventListener("online", poll);

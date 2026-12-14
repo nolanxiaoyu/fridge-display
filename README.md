@@ -2,6 +2,8 @@
 
 [English](#english) · [简体中文](#简体中文) · [MIT License](LICENSE)
 
+![Fridge Display showing sample batches and label dates](docs/inventory.png)
+
 ## English
 
 Fridge Display is a self-hosted grocery inventory for your phone and a screen by your fridge. The idea started late on November 23, when a carton of eggs had been in the fridge for nearly a month.
@@ -11,6 +13,16 @@ Fridge Display is a self-hosted grocery inventory for your phone and a screen by
 - Tap a food card for storage guidance, recommended temperature, and nutrition per 100 g where available. You can enter nutrition from a packaged product's label, and it follows that food when you use **Buy again**.
 - Use **Buy again** to re-add a recent purchase with today's date and a blank package date. Both devices use the same SQLite database.
 - Common foods come with built-in references. Optionally enable DeepSeek or Doubao to fill gaps for unfamiliar foods. Results are cached by food, storage location, and condition.
+
+### Daily shortcuts in 1.2
+
+**Upgrading from 1.1.1?** Stop the previous server with Ctrl+C, update the project files and start it again in the same folder. Refresh browser tabs or reopen Android 1.1.1. The app loads the new interface from the computer. Keep your existing database, pairing keys and local settings.
+
+- **Add list** accepts up to 30 foods, separated by commas or newlines. Try `12 eggs, 5个苹果, 500 g Salmon`. Check each quantity, condition, location and optional label date, then save everything together. The list uses local data only. To request an AI lookup, edit an individual batch.
+- **Use one** subtracts a whole item without changing the saved purchase quantity. For weights and partial amounts, edit the batch. **Finished** removes the batch. Tap **Undo** within 12 seconds to reverse the last quick action while the server is running.
+- **Due soon** filters for label dates in the next three days, including today, and reference reminders due by then. **Past date** only counts past package dates. A storage reminder is a prompt to review the food. Use **All batches** to clear the date filter.
+- Search with English or Chinese names from the built-in catalog. Sort by date, age or name. In **Display mode**, swipe horizontally to switch between all foods, fridge and freezer. Use full screen where supported.
+- **Clear samples** removes only the demo batches. During a network interruption the last loaded inventory stays visible with an **Offline** indicator. Wait for **Synced** before making changes.
 
 ### Start on one computer
 
@@ -29,7 +41,7 @@ Download the Android test APK on your phone from [GitHub Releases](https://githu
 
 1. On Windows, double-click **Start Fridge Display.cmd** in File Explorer. It opens the management page and reuses an existing Wi-Fi server for this inventory. On macOS or Linux, run `npm ci` once and then `npm run start:lan` in the project directory. Open the **Manage** link.
 2. Connect your phone and computer to the same trusted Wi-Fi or a hotspot that allows them to communicate. Choose **Pair a device** on the computer and select its Wi-Fi address.
-3. Open **Fridge Display** on your Android phone and tap **Scan pairing QR**. Take a clear photo of the **Phone** code with the phone's camera and confirm the photo. On an Android tablet used as a fridge display, photograph the **Fridge screen** code.
+3. Open **Fridge Display** on your Android phone and tap **Scan pairing QR**. Take a clear photo of the **Phone** code with the phone's camera and confirm the photo. For a read-only tablet, select **Fridge screen** on the computer before photographing the code.
 
 The app remembers the connection and reopens the inventory. Keep the computer running the server while you use the app. If it gets a new Wi-Fi address, open **Connection** in the app and scan a new code. You can also select **Choose QR image** to read a saved photo or **Use a pairing link** to paste the full link.
 
@@ -70,6 +82,16 @@ Lookups run in the background, and the batch is usable immediately. Built-in ref
 - 通过 **Buy again** 快速登记常买的食品，沿用上次的名称和数量，存入日设为今天，包装日期留空。
 - 手机和显示器共享 SQLite 库存。内置食品资料和 AI 查询缓存可重复使用。
 
+### 1.2 版日常操作
+
+从 1.1.1 升级时，在旧服务窗口按 Ctrl+C 停止服务，在原目录更新代码，再双击 **Start Fridge Display.cmd**。刷新电脑网页，手机重新打开 Android 1.1.1 应用即可加载新界面。原有库存、配对密钥和本地设置可继续使用。
+
+- **Add list** 可以粘贴最多 30 条食品，用逗号或换行分隔，例如 `12个鸡蛋，5个苹果，500g猪里脊`。核对数量、状态、存放位置和可选的包装日期后，点 **Save list** 整批保存。批量录入只使用本地资料，需要 AI 补充时可单独编辑该批食品。
+- **Use one** 扣减一个，不改变复购数量。重量或部分用量可在详情页修改。**Finished** 移除整批，服务运行时可在 12 秒内点 **Undo** 撤销上一次快捷操作。
+- **Due soon** 筛选今天至三天后的包装日期，以及这段时间内或之前已到期的储存检查提醒。**Past date** 只统计已过包装日期的食品。点 **All batches** 取消日期筛选。
+- 内置食品支持中英文搜索，例如输入“鸡蛋”可以找到 Eggs。可按日期、存放时长或名称排序。**Display mode** 下左右滑动可切换全部、冷藏和冷冻，支持全屏的设备还会显示全屏按钮。
+- **Clear samples** 只清除演示批次。网络中断时页面保留上一次的库存并显示 **Offline**，恢复 **Synced** 后再修改。
+
 ### 本地运行与跨设备配对
 
 安装 Node.js 24 或更新版本，在仓库目录中先运行一次 `npm ci` 安装二维码依赖，再运行 `npm start`。打开终端显示的 **Manage** 链接。**Try sample items** 可加载带虚构日期的演示数据。
@@ -80,7 +102,7 @@ Lookups run in the background, and the batch is usable immediately. Built-in ref
 
 1. Windows 在文件资源管理器里双击 **Start Fridge Display.cmd**，脚本会打开管理页，重复双击会复用已经运行的局域网服务。macOS 或 Linux 先运行一次 `npm ci`，再运行 `npm run start:lan`，打开终端中的 **Manage** 链接。
 2. 让电脑和手机连到同一可信 Wi-Fi，或使用允许设备互通的手机热点。电脑点 **Pair a device**，选择电脑的 Wi-Fi 地址。
-3. 手机打开 **Fridge Display**，点 **Scan pairing QR**，用手机相机拍下完整的 **Phone** 二维码并确认照片。用 Android 平板当显示屏时，拍 **Fridge screen** 二维码。
+3. 手机打开 **Fridge Display**，点 **Scan pairing QR**，用手机相机拍下完整的 **Phone** 二维码并确认照片。用 Android 平板当只读显示屏时，先在电脑上切换为 **Fridge screen**，再拍二维码。
 
 应用会记住配对，之后打开就能进入库存。使用时让电脑保持运行。若电脑的 Wi-Fi 地址变了，点 App 内的 **Connection** 重新配对。也可以点 **Choose QR image** 读已保存的二维码图片，或点 **Use a pairing link** 粘贴完整链接。
 

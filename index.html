@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#153d33">
+  <meta name="theme-color" content="#f8f9fc">
+  <link rel="icon" href="fridge.svg">
   <meta name="description" content="A shared grocery inventory for your phone and fridge screen.">
   <title>Fridge Display</title>
   <link rel="stylesheet" href="styles.css">
@@ -12,10 +13,15 @@
 <body>
   <header class="header">
     <div class="shell header-inner">
-      <div class="brand"><span class="brand-mark" aria-hidden="true">❄</span> Fridge Display</div>
+      <div class="brand"><span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="icons.svg#fridge"></use></svg></span> Fridge Display</div>
+      <span id="sync" role="status" hidden>Synced</span>
       <div class="header-actions" id="header-actions" hidden>
-        <a class="button quiet" id="display-link" href="?view=display">Display mode</a>
-        <button class="button quiet" id="pair-button" type="button">Pair a device</button>
+        <a class="button quiet" id="display-link" href="?view=display" aria-label="Display mode"><svg class="icon" aria-hidden="true"><use href="icons.svg#monitor"></use></svg><span>Display mode</span></a>
+        <button class="button quiet" id="pair-button" type="button" aria-label="Pair a device"><svg class="icon" aria-hidden="true"><use href="icons.svg#qr"></use></svg><span>Pair a device</span></button>
+      </div>
+      <div class="header-actions" id="screen-actions" hidden>
+        <a class="button quiet" href="./" id="manage-link" hidden>Manage</a>
+        <button class="button quiet" id="fullscreen" aria-label="Toggle full screen"><svg class="icon" aria-hidden="true"><use href="icons.svg#expand"></use></svg></button>
       </div>
     </div>
   </header>
@@ -34,44 +40,72 @@
     <div id="dashboard" hidden>
       <section class="hero" aria-labelledby="title">
         <div class="hero-copy">
-          <p id="today" class="today"></p>
+          <p class="today"><span id="today"></span><span id="clock"></span></p>
           <h1 id="title">Your fridge</h1>
-          <p class="hero-subtitle">See what's inside and what to use first.</p>
-          <button class="button hero-button admin" id="add-button" type="button"><span aria-hidden="true">＋</span> Add food</button>
+          <div class="summary" role="group" aria-label="Filter by date">
+            <button type="button" data-due="all" aria-pressed="true"><strong id="count">0</strong>All batches</button>
+            <button type="button" data-due="soon" aria-pressed="false"><strong id="soon">0</strong>Due soon</button>
+            <button type="button" data-due="past" aria-pressed="false"><strong id="past">0</strong>Past date</button>
+          </div>
         </div>
-        <dl class="summary">
-          <div><dt>Food batches</dt><dd id="count">0</dd></div>
-          <div><dt>Coming up</dt><dd id="soon">0</dd></div>
-          <div><dt>Past label date</dt><dd id="past">0</dd></div>
-        </dl>
-      </section>
-      <section id="frequent" class="frequent admin" aria-labelledby="frequent-title" hidden>
-        <h2 id="frequent-title">Buy again</h2>
-        <div id="frequent-items" class="chips"></div>
+        <img src="groceries.svg" width="450" height="230" alt="">
       </section>
       <section class="inventory" aria-labelledby="inventory-title">
         <div class="inventory-heading">
           <h2 id="inventory-title" tabindex="-1">Inventory</h2>
-          <div class="filters" aria-label="Storage location">
-            <button data-filter="all" type="button" aria-pressed="true">All</button>
-            <button data-filter="fridge" type="button" aria-pressed="false">Fridge</button>
-            <button data-filter="freezer" type="button" aria-pressed="false">Freezer</button>
+          <div class="actions admin">
+            <button class="button quiet" id="bulk-button" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#list"></use></svg>Add list</button>
+            <button class="button primary" id="add-button" type="button"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"></use></svg>Add food</button>
           </div>
         </div>
+        <div class="toolbar" id="toolbar">
+          <div class="filters" role="group" aria-label="Storage location">
+            <button data-filter="all" type="button" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="icons.svg#grid"></use></svg>All</button>
+            <button data-filter="fridge" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="icons.svg#fridge"></use></svg>Fridge</button>
+            <button data-filter="freezer" type="button" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="icons.svg#snow"></use></svg>Freezer</button>
+          </div>
+          <label class="search"><svg class="icon" aria-hidden="true"><use href="icons.svg#search"></use></svg><input id="search" type="search" placeholder="Search food" aria-label="Search food"></label>
+          <label class="sort"><svg class="icon" aria-hidden="true"><use href="icons.svg#sort"></use></svg><select id="sort" aria-label="Sort inventory"><option value="due">Due first</option><option value="old">Oldest first</option><option value="new">Newest first</option><option value="name">Name A–Z</option></select></label>
+        </div>
         <div id="empty" class="empty card" hidden>
-          <span class="empty-icon" aria-hidden="true">❄</span>
           <h3 id="empty-title">Your fridge is empty</h3>
           <p id="empty-help"></p>
-          <button class="button secondary admin" id="demo-button" type="button">Try sample items</button>
+          <div class="chips" id="starters"></div>
+          <button class="button link-button admin" id="demo-button" type="button">Try sample items</button>
+          <button class="button secondary" id="reset-button" type="button" hidden>Clear filters</button>
         </div>
         <ul class="batch-grid" id="batch-list"></ul>
       </section>
+      <section id="frequent" class="frequent admin" aria-labelledby="frequent-title" hidden>
+        <h2 id="frequent-title"><svg class="icon" aria-hidden="true"><use href="icons.svg#repeat"></use></svg> Buy again</h2>
+        <div id="frequent-items" class="chips"></div>
+      </section>
       <div class="footer-actions">
+        <button class="button link-button admin" id="clear-demo" type="button" hidden>Clear samples</button>
         <button class="button link-button admin" id="import-button" type="button" hidden>Import records from the prototype</button>
         <button class="button link-button" id="disconnect" type="button">Disconnect this device</button>
       </div>
     </div>
   </main>
+  <div class="toast" id="toast" role="status" hidden><span></span><button id="undo" type="button">Undo</button></div>
+  <dialog id="bulk" class="dialog" aria-labelledby="bulk-title">
+    <form id="bulk-form">
+      <div class="dialog-heading"><h2 id="bulk-title">Add a grocery list</h2><button class="icon-button" data-close type="button" aria-label="Close">×</button></div>
+      <div id="paste-step">
+        <label>One food per line, or separate with commas<textarea id="grocery-list" required rows="6" maxlength="4000" placeholder="12 eggs&#10;5个苹果&#10;500 g Salmon"></textarea></label>
+        <p class="muted">Review up to 30 foods before saving. No AI requests.</p>
+      </div>
+      <div id="review-step" hidden>
+        <label>Stored on<input type="date" id="bulk-date" required></label>
+        <div id="review-rows"></div>
+      </div>
+      <p class="notice" id="bulk-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button class="button quiet" id="back-list" type="button">Cancel</button>
+        <button class="button primary" id="review-button" type="submit">Review list</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="editor" class="dialog">
     <form id="food-form">
       <div class="dialog-heading">
@@ -109,14 +143,16 @@
   </dialog>
   <dialog id="pair-dialog" class="dialog">
     <div class="dialog-heading"><h2>Pair a device</h2><button class="icon-button" data-close type="button" aria-label="Close">×</button></div>
-    <p>In the Android app, tap <strong>Scan pairing QR</strong>. You can also copy a link to use a browser.</p>
-    <label>Server address<select id="pair-origin"></select></label>
-    <div id="pair-codes" class="pair-codes" hidden>
-      <figure><canvas id="phone-qr" role="img" aria-label="Phone pairing QR code"></canvas><figcaption>Phone · edit inventory</figcaption></figure>
-      <figure><canvas id="screen-qr" role="img" aria-label="Screen pairing QR code"></canvas><figcaption>Fridge screen · view only</figcaption></figure>
+    <p>Use the same Wi-Fi as this computer. In the Android app, tap <strong>Scan pairing QR</strong> and take a photo of the code.</p>
+    <div class="filters" role="group" aria-label="Device access">
+      <button type="button" data-role="phone" aria-pressed="true">Phone · edit</button>
+      <button type="button" data-role="screen" aria-pressed="false">Fridge screen · view only</button>
     </div>
-    <div class="pair-row"><label>Phone · edit inventory<input id="phone-link" readonly></label><button class="button secondary" data-copy="phone-link">Copy</button></div>
-    <div class="pair-row"><label>Fridge screen · view only<input id="screen-link" readonly></label><button class="button secondary" data-copy="screen-link">Copy</button></div>
+    <div id="pair-codes" class="pair-codes" hidden>
+      <canvas id="pair-qr" role="img" aria-label="Pairing QR code"></canvas>
+    </div>
+    <label>Server address<select id="pair-origin"></select></label>
+    <div class="pair-row" id="pair-row"><label>Private link<input id="pair-link" readonly></label><button class="button secondary" data-copy="pair-link">Copy</button></div>
     <p id="pair-status" role="status"></p>
   </dialog>
   <dialog id="details" class="dialog">
@@ -134,11 +170,15 @@
         <span class="batch-top">
           <span class="food-icon" aria-hidden="true"></span>
           <span class="batch-identity"><strong class="batch-name"></strong><span class="batch-quantity"></span></span>
-          <span class="chevron" aria-hidden="true">›</span>
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#next"></use></svg>
         </span>
         <span class="batch-bottom"><span class="batch-age"></span><span class="badge"></span></span>
         <span class="batch-nutrition"></span>
       </button>
+      <div class="batch-actions admin">
+        <button type="button" class="use-one"><svg class="icon" aria-hidden="true"><use href="icons.svg#minus"></use></svg>Use one</button>
+        <button type="button" class="finish"><svg class="icon" aria-hidden="true"><use href="icons.svg#check"></use></svg>Finished</button>
+      </div>
     </li>
   </template>
 </body>

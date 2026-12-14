@@ -1,4 +1,6 @@
 import { mkdir, readFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import { networkInterfaces } from "node:os";
 import { dirname, resolve } from "node:path";
@@ -12,6 +14,11 @@ const assets = new Map([
   ["/index.html", ["index.html", "text/html; charset=utf-8"]],
   ["/styles.css", ["styles.css", "text/css; charset=utf-8"]],
   ["/app.js", ["app.js", "text/javascript; charset=utf-8"]],
+  ["/lib/foods.mjs", ["lib/foods.mjs", "text/javascript; charset=utf-8"]],
+  ["/lib/inventory.mjs", ["lib/inventory.mjs", "text/javascript; charset=utf-8"]],
+  ["/groceries.svg", ["groceries.svg", "image/svg+xml"]],
+  ["/icons.svg", ["icons.svg", "image/svg+xml"]],
+  ["/fridge.svg", ["fridge.svg", "image/svg+xml"]],
   ["/qrcode.mjs", ["node_modules/qrcode-generator/dist/qrcode.mjs", "text/javascript; charset=utf-8"]],
 ]);
 const idPattern = /^[0-9a-f-]{36}$/i;
@@ -56,6 +63,9 @@ export function createApp({
   householdDay(timeZone, now());
   const active = new Map();
   const errors = new Map();
+  const instance = randomBytes(12).toString("hex");
+  const removed = new Map();
+  let lookupVersion = 0;
   const providerChoices = Object.entries(providers).map(([id, { label }]) => ({ id, label }));
 
   function enrich(entry, provider) {
@@ -67,6 +77,7 @@ export function createApp({
     if (active.size >= 4) {
       if (errors.size >= 100) errors.clear();
       errors.set(key, "Lookup busy. Edit and save this batch to retry.");
+      lookupVersion++;
       return;
     }
 
@@ -76,7 +87,8 @@ export function createApp({
       .catch(() => {
         if (errors.size >= 100) errors.clear();
         errors.set(key, "AI lookup unavailable. Edit and save this batch to retry.");
-      }).finally(() => active.delete(key));
+      }).finally(() => { active.delete(key); lookupVersion++; });
+    lookupVersion++;
     active.set(key, task);
   }
 
@@ -117,6 +129,9 @@ export function createApp({
       }
 
       if (method === "GET" && pathname === "/api/inventory") {
+        const tag = `"${instance}-${role}-${today}-${store.version()}-${lookupVersion}"`;
+        response.setHeader("ETag", tag);
+        if (request.headers["if-none-match"] === tag) return response.writeHead(304).end();
         const batches = store.inventory().map((batch) => {
           const key = profileKey(batch);
           return { ...batch, lookup: active.has(key) ? "Looking up food information…" : errors.get(key) || "" };
@@ -134,6 +149,30 @@ export function createApp({
       }
       if (method === "POST" && pathname === "/api/demo") {
         if (store.inventory().length === 0) store.demo(today);
+        return send(response, 200, { ok: true });
+      }
+      if (method === "DELETE" && pathname === "/api/demo") {
+        store.clearSamples();
+        return send(response, 200, { ok: true });
+      }
+      if (method === "POST" && pathname === "/api/groceries") {
+        const input = await body(request);
+        if (!Array.isArray(input) || !input.length || input.length > 30) throw new InputError("Add 1–30 foods at a time.");
+        const ids = new Set();
+        const entries = input.map(item => {
+          if (typeof item?.id !== "string" || !idPattern.test(item.id) || ids.has(item.id)) throw new InputError("Invalid or duplicate batch ID.");
+          ids.add(item.id);
+          return { ...validateEntry(item, today), id: item.id, revision: 1 };
+        });
+        const added = store.addMany(entries);
+        return send(response, added.length ? 201 : 200, { added: added.length });
+      }
+      if (method === "POST" && pathname === "/api/restore") {
+        const { token } = await body(request) || {};
+        const batch = removed.get(token);
+        if (!batch) throw new InputError("Undo has expired.", 410);
+        store.restore(batch);
+        removed.delete(token);
         return send(response, 200, { ok: true });
       }
       if (method === "POST" && pathname === "/api/import") {
@@ -157,6 +196,15 @@ export function createApp({
         if (created) enrich(entry, input.provider);
         return send(response, created ? 201 : 200, { id: input.id });
       }
+      const quantityId = pathname.match(/^\/api\/batches\/([a-z0-9-]{1,50})\/quantity$/i)?.[1];
+      if (quantityId && method === "PATCH") {
+        const { quantity, revision } = await body(request) || {};
+        const batch = store.get(quantityId);
+        if (!batch) throw new InputError("This batch was removed.", 404);
+        const entry = validateEntry({ ...batch, quantity }, today);
+        store.edit(quantityId, entry, revision, false);
+        return send(response, 200, { revision: revision + 1 });
+      }
       const batchId = pathname.match(/^\/api\/batches\/([a-z0-9-]{1,50})$/i)?.[1];
       if (batchId && method === "PATCH") {
         const input = await body(request);
@@ -167,8 +215,12 @@ export function createApp({
         return send(response, 200, { id: batchId });
       }
       if (batchId && method === "DELETE") {
-        store.remove(batchId);
-        return send(response, 200, { ok: true });
+        const batch = store.remove(batchId, url.searchParams.get("revision"));
+        const token = randomBytes(16).toString("hex");
+        if (removed.size >= 100) removed.delete(removed.keys().next().value);
+        removed.set(token, batch);
+        setTimeout(() => removed.delete(token), 30000).unref();
+        return send(response, 200, { token });
       }
       return send(response, 404, { error: "Endpoint not found." });
     } catch (error) {
@@ -182,6 +234,22 @@ export function createApp({
   return { server, keys: store.keys };
 }
 
+// Keep every IPv4 choice available, but avoid defaulting to a virtual adapter.
+export function lanAddresses(interfaces) {
+  const options = [];
+  for (const [name, items] of Object.entries(interfaces)) {
+    for (const { address, family, internal } of items || []) {
+      if (family !== "IPv4" || internal) continue;
+      const privateIp = /^(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01]))\./.test(address);
+      const virtual = /virtual|vmware|vEthernet|docker|WSL|vpn|tailscale|loopback|tun\d/i.test(name);
+      const wifi = /wi-?fi|wlan|wireless|无线|^wl/i.test(name);
+      const priority = !privateIp ? 3 : virtual ? 2 : wifi ? 0 : 1;
+      options.push({ address, priority });
+    }
+  }
+  return [...new Set(options.sort((a, b) => a.priority - b.priority).map(item => item.address))];
+}
+
 async function start() {
   const host = process.argv.includes("--lan") ? "0.0.0.0" : process.env.HOST || "127.0.0.1";
   const port = Number(process.env.PORT || 4173);
@@ -190,7 +258,7 @@ async function start() {
   function networkOrigins(address = host, actualPort = server.address().port) {
     if (["127.0.0.1", "localhost", "::1"].includes(address)) return [];
     const addresses = address === "0.0.0.0" || address === "::"
-      ? Object.values(networkInterfaces()).flat().filter((item) => item.family === "IPv4" && !item.internal).map((item) => item.address)
+      ? lanAddresses(networkInterfaces())
       : [address];
     return [...new Set(addresses)].map((ip) => deviceOrigin(ip, actualPort));
   }
@@ -204,6 +272,7 @@ async function start() {
     console.log(`\nFridge Display\n  Manage:  ${manage}\n  Display: ${origin}/?view=display#key=${keys.display}`);
     for (const ip of networkOrigins(address, actualPort)) console.log(`  Wi-Fi:   ${ip}`);
     console.log("  Keep your household links private.\n");
+    if (!existing) console.log("  Keep this window open to stay connected. Press Ctrl+C to stop the server.\n");
     if (process.platform === "win32" && process.argv.includes("--open")) {
       const browser = spawn("rundll32.exe", ["url.dll,FileProtocolHandler", manage],
         { detached: true, windowsHide: true, stdio: "ignore" });
@@ -250,5 +319,3 @@ async function recognizeInstance(port, key) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await start();
-import { spawn } from "node:child_process";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
