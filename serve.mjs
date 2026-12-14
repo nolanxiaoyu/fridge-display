@@ -15,7 +15,9 @@ const assets = new Map([
   ["/qrcode.mjs", ["node_modules/qrcode-generator/dist/qrcode.mjs", "text/javascript; charset=utf-8"]],
 ]);
 const idPattern = /^[0-9a-f-]{36}$/i;
-const deviceOrigin = (address, port) => `http://${address}:${port}`;
+const deviceOrigin = (address, port) => `http://${address.includes(":") ? `[${address}]` : address}:${port}`;
+const instanceProof = (key, nonce, address) => createHmac("sha256", key)
+  .update(`fridge-display-instance:\n${nonce}\n${address}`).digest("hex");
 
 async function body(request) {
   if (request.headers["content-type"]?.split(";")[0] !== "application/json") {
@@ -95,6 +97,14 @@ export function createApp({
         const content = await readFile(new URL(file, import.meta.url));
         response.writeHead(200, { "Content-Type": mime }).end(content);
         return;
+      }
+
+      if (method === "GET" && pathname === "/api/local-instance") {
+        const nonce = url.searchParams.get("nonce") || "";
+        if (!["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.socket.remoteAddress) ||
+          !/^[a-f0-9]{32}$/.test(nonce)) return send(response, 404, { error: "Endpoint not found." });
+        const address = server.address().address;
+        return send(response, 200, { address, proof: instanceProof(store.keys.admin, nonce, address) });
       }
 
       const token = request.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/)?.[1] || "";
@@ -177,20 +187,68 @@ async function start() {
   const port = Number(process.env.PORT || 4173);
   const database = resolve(process.env.FRIDGE_DB || "data/fridge.sqlite");
   await mkdir(dirname(database), { recursive: true });
-  function networkOrigins() {
-    if (host === "127.0.0.1" || host === "localhost") return [];
-    const addresses = host === "0.0.0.0"
+  function networkOrigins(address = host, actualPort = server.address().port) {
+    if (["127.0.0.1", "localhost", "::1"].includes(address)) return [];
+    const addresses = address === "0.0.0.0" || address === "::"
       ? Object.values(networkInterfaces()).flat().filter((item) => item.family === "IPv4" && !item.internal).map((item) => item.address)
-      : [host];
-    return [...new Set(addresses)].map((address) => deviceOrigin(address, server.address().port));
+      : [address];
+    return [...new Set(addresses)].map((ip) => deviceOrigin(ip, actualPort));
   }
   const { server, keys } = createApp({ database, timeZone: process.env.TIME_ZONE, networkOrigins });
-  server.listen(port, host, () => {
-    const origin = deviceOrigin(host === "0.0.0.0" ? "127.0.0.1" : host, server.address().port);
-    console.log(`\nFridge Display\n  Manage:  ${origin}/#key=${keys.admin}\n  Display: ${origin}/?view=display#key=${keys.display}`);
-    for (const address of networkOrigins()) console.log(`  Wi-Fi:   ${address}`);
+
+  function showLinks(address, actualPort, existing = false) {
+    const browserHost = address === "0.0.0.0" || address === "::" ? "127.0.0.1" : address;
+    const origin = deviceOrigin(browserHost, actualPort);
+    const manage = `${origin}/#key=${keys.admin}`;
+    if (existing) console.log("Fridge Display is already running. Using the existing instance.");
+    console.log(`\nFridge Display\n  Manage:  ${manage}\n  Display: ${origin}/?view=display#key=${keys.display}`);
+    for (const ip of networkOrigins(address, actualPort)) console.log(`  Wi-Fi:   ${ip}`);
     console.log("  Keep your household links private.\n");
+    if (process.platform === "win32" && process.argv.includes("--open")) {
+      const browser = spawn("rundll32.exe", ["url.dll,FileProtocolHandler", manage],
+        { detached: true, windowsHide: true, stdio: "ignore" });
+      browser.on("error", () => console.log("Open the Manage link above in your browser."));
+      browser.unref();
+    }
+  }
+
+  server.once("error", async (error) => {
+    server.close();
+    if (error.code !== "EADDRINUSE") {
+      console.error(`Could not start Fridge Display on ${host}:${port} (${error.code || "listen error"}).`);
+      process.exitCode = 1;
+      return;
+    }
+    const address = await recognizeInstance(port, keys.admin);
+    if (address && (host !== "0.0.0.0" || address === "0.0.0.0" || address === "::")) {
+      showLinks(address, port, true);
+      return;
+    }
+    console.error(address
+      ? "Fridge Display is already running in computer-only mode. Stop that session before starting Wi-Fi mode."
+      : `Port ${port} is already in use. Close the other session or choose a different PORT in .env.`);
+    process.exitCode = 1;
   });
+
+  server.listen(port, host, () => showLinks(host, server.address().port));
+}
+
+async function recognizeInstance(port, key) {
+  const nonce = randomBytes(16).toString("hex");
+  try {
+    const reply = await fetch(`http://127.0.0.1:${port}/api/local-instance?nonce=${nonce}`, {
+      signal: AbortSignal.timeout(1500), redirect: "error",
+    });
+    if (!reply.ok) return null;
+    const { address, proof } = await reply.json();
+    if (!["127.0.0.1", "0.0.0.0", "::1", "::"].includes(address) || !/^[a-f0-9]{64}$/.test(proof)) return null;
+    const expected = instanceProof(key, nonce, address);
+    return timingSafeEqual(Buffer.from(proof, "hex"), Buffer.from(expected, "hex")) ? address : null;
+  } catch {
+    return null;
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await start();
+import { spawn } from "node:child_process";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";

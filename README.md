@@ -25,13 +25,13 @@ Open the **Manage** link printed in the terminal. Select **Try sample items** to
 
 ### Android app
 
-Download the Android test APK on your phone from [GitHub Releases](https://github.com/nolanxiaoyu/fridge-display/releases/tag/v1.1.0). Android may ask you to allow installation from the browser or file manager you used to open the APK.
+Download the Android test APK on your phone from [GitHub Releases](https://github.com/nolanxiaoyu/fridge-display/releases/tag/v1.1.1). Android may ask you to allow installation from the browser or file manager you used to open the APK.
 
-1. On Windows, double-click **Start Fridge Display.cmd**. On macOS or Linux, run `npm ci` once and then `npm run start:lan` in the project directory. Open the **Manage** link.
+1. On Windows, double-click **Start Fridge Display.cmd** in File Explorer. It opens the management page and reuses an existing Wi-Fi server for this inventory. On macOS or Linux, run `npm ci` once and then `npm run start:lan` in the project directory. Open the **Manage** link.
 2. Connect your phone and computer to the same trusted Wi-Fi or a hotspot that allows them to communicate. Choose **Pair a device** on the computer and select its Wi-Fi address.
-3. Open **Fridge Display** on your Android phone, tap **Scan pairing QR**, and scan the **Phone** code. On an Android tablet used as a fridge display, scan the **Fridge screen** code.
+3. Open **Fridge Display** on your Android phone and tap **Scan pairing QR**. Take a clear photo of the **Phone** code with the phone's camera and confirm the photo. On an Android tablet used as a fridge display, photograph the **Fridge screen** code.
 
-The app remembers the connection and reopens the inventory. Keep the computer running the server while you use the app. If it gets a new Wi-Fi address, open **Connection** in the app and scan a new code. The app uses the same inventory as the browser, and a pairing link can still be pasted if the camera is unavailable.
+The app remembers the connection and reopens the inventory. Keep the computer running the server while you use the app. If it gets a new Wi-Fi address, open **Connection** in the app and scan a new code. You can also select **Choose QR image** to read a saved photo or **Use a pairing link** to paste the full link.
 
 ### Pair your phone and fridge screen
 
@@ -59,7 +59,7 @@ Lookups run in the background, and the batch is usable immediately. Built-in ref
 - The database lives in `data/fridge.sqlite` by default. Set `FRIDGE_DB` to override the location. Stop the server before copying the database for a backup.
 - If the earlier browser prototype holds records, open the new app at the same origin and use **Import records from the prototype**. An import can be retried without creating duplicates.
 - Run `npm test` for the local API and data tests. The app uses plain HTML, CSS, JavaScript, and Node's built-in SQLite driver.
-- Build the Android client in Android Studio by opening `android/`, or run `./gradlew assembleDebug` from that directory with Android SDK 35 and Java 17 or later. Pairing uses [ZXing Android Embedded](https://github.com/journeyapps/zxing-android-embedded).
+- Build the Android client in Android Studio by opening `android/`, or run `./gradlew assembleDebug` from that directory with Android SDK 35 and Java 17 or later. The app reads QR images locally using [ZXing core](https://github.com/zxing/zxing).
 
 ## 简体中文
 
@@ -76,13 +76,13 @@ Lookups run in the background, and the batch is usable immediately. Built-in ref
 
 ### Android 应用
 
-在手机上从 [GitHub Releases](https://github.com/nolanxiaoyu/fridge-display/releases/tag/v1.1.0) 下载并安装测试版 APK。Android 可能会提示你允许浏览器或文件管理器安装应用。
+在手机上从 [GitHub Releases](https://github.com/nolanxiaoyu/fridge-display/releases/tag/v1.1.1) 下载并安装测试版 APK。Android 可能会提示你允许浏览器或文件管理器安装应用。
 
-1. Windows 双击项目目录中的 **Start Fridge Display.cmd**。macOS 或 Linux 先运行一次 `npm ci`，再运行 `npm run start:lan`。打开终端中的 **Manage** 链接。
+1. Windows 在文件资源管理器里双击 **Start Fridge Display.cmd**，脚本会打开管理页，重复双击会复用已经运行的局域网服务。macOS 或 Linux 先运行一次 `npm ci`，再运行 `npm run start:lan`，打开终端中的 **Manage** 链接。
 2. 让电脑和手机连到同一可信 Wi-Fi，或使用允许设备互通的手机热点。电脑点 **Pair a device**，选择电脑的 Wi-Fi 地址。
-3. 手机打开 **Fridge Display**，点 **Scan pairing QR**，扫描 **Phone** 二维码。用 Android 平板当显示屏时，扫 **Fridge screen** 二维码。
+3. 手机打开 **Fridge Display**，点 **Scan pairing QR**，用手机相机拍下完整的 **Phone** 二维码并确认照片。用 Android 平板当显示屏时，拍 **Fridge screen** 二维码。
 
-应用会记住配对，之后打开就能进入库存。使用时让电脑保持运行。若电脑的 Wi-Fi 地址变了，点 App 内的 **Connection** 重新扫码。仍可用浏览器打开配对链接，也可以在 App 中手动粘贴链接。
+应用会记住配对，之后打开就能进入库存。使用时让电脑保持运行。若电脑的 Wi-Fi 地址变了，点 App 内的 **Connection** 重新配对。也可以点 **Choose QR image** 读已保存的二维码图片，或点 **Use a pairing link** 粘贴完整链接。
 
 配对链接包含访问权限，请只给家人。局域网默认使用 HTTP。如果需要远程访问，请放在 HTTPS 反向代理后面。数据保存在服务器的 `data/fridge.sqlite`，备份前先停止服务。
 

@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createApp } from "../serve.mjs";
 import { configuredProviders } from "../lib/ai.mjs";
 import { householdDay, openStore, validateEntry } from "../lib/store.mjs";
@@ -17,6 +19,49 @@ test("calendar dates respect the household time zone and reject invalid dates", 
   assert.equal(householdDay("Asia/Shanghai", instant), date);
   assert.equal(householdDay("America/New_York", instant), "2026-12-11");
   assert.throws(() => validateEntry({ ...fresh, storedOn: "2026-02-30" }, date), /valid dates/);
+});
+
+test("a second Wi-Fi launch reuses its own inventory and rejects a different database", { timeout: 15_000 }, async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "fridge-launch-"));
+  const database = join(dir, "shared.sqlite");
+  const serve = fileURLToPath(new URL("../serve.mjs", import.meta.url));
+  function launch(port, file) {
+    const child = spawn(process.execPath, [serve, "--lan"], {
+      env: { ...process.env, PORT: String(port), FRIDGE_DB: file },
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 10_000,
+    });
+    const finished = once(child, "close");
+    const log = { stdout: "", stderr: "" };
+    child.stdout.on("data", (chunk) => { log.stdout += chunk; });
+    child.stderr.on("data", (chunk) => { log.stderr += chunk; });
+    return { child, finished, log };
+  }
+
+  const server = launch(0, database);
+  t.after(async () => {
+    server.child.kill();
+    await server.finished;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const port = await new Promise((resolve, reject) => {
+    server.child.stdout.on("data", () => {
+      const match = server.log.stdout.match(/Manage: +http:\/\/127\.0\.0\.1:(\d+)/);
+      if (match) resolve(Number(match[1]));
+    });
+    server.finished.then(() => reject(new Error("First server exited before listening.")), reject);
+  });
+
+  const duplicate = launch(port, database);
+  assert.equal((await duplicate.finished)[0], 0);
+  assert.match(duplicate.log.stdout, /Fridge Display is already running/);
+  assert.equal((await fetch(`http://127.0.0.1:${port}/`)).status, 200);
+
+  const different = launch(port, join(dir, "different.sqlite"));
+  assert.equal((await different.finished)[0], 1);
+  assert.match(different.log.stderr, /Port \d+ is already in use/);
+  assert.doesNotMatch(different.log.stdout, /#key=/);
 });
 
 test("phone and display share an inventory with different permissions", async (t) => {

@@ -3,12 +3,16 @@ package io.github.nolanxiaoyu.fridgedisplay;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.text.InputType;
 import android.view.Gravity;
 import android.webkit.WebChromeClient;
@@ -24,12 +28,13 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.google.zxing.integration.android.IntentIntegrator;
+import androidx.core.content.FileProvider;
 
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.nio.charset.StandardCharsets;
@@ -40,11 +45,15 @@ public final class MainActivity extends Activity {
     private static final int BACKGROUND = Color.rgb(238, 244, 240);
     private static final int TEXT = Color.rgb(23, 56, 47);
     private static final String SAVED_LINK = "verified-household";
+    private static final int CAPTURE_QR = 21;
+    private static final int PICK_QR = 22;
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private SharedPreferences connection;
     private WebView web;
     private TextView status;
     private int attempt;
+    private File pendingPhoto;
+    private boolean awaitingQr;
 
     @Override
     public void onCreate(Bundle state) {
@@ -52,8 +61,13 @@ public final class MainActivity extends Activity {
         connection = getSharedPreferences("fridge-display", MODE_PRIVATE);
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
+        if (state != null) {
+            awaitingQr = state.getBoolean("awaitingQr");
+            var name = state.getString("pendingPhoto");
+            if (name != null) pendingPhoto = new File(cameraDirectory(), name);
+        }
         var saved = savedLink();
-        if (saved == null) showSetup("");
+        if (saved == null || awaitingQr) showSetup("");
         else connect(saved);
     }
 
@@ -81,13 +95,14 @@ public final class MainActivity extends Activity {
         title.setTypeface(null, Typeface.BOLD);
         content.addView(title);
         content.addView(label("Connect to your fridge", 22));
-        var directions = label("On your computer, open Fridge Display and choose Pair a device. Scan the Phone or Fridge screen code.", 17);
+        var directions = label("On your computer, choose Pair a device. Take a photo of the Phone or Fridge screen code, or choose a saved QR image.", 17);
         directions.setPadding(0, dp(13), 0, dp(16));
         content.addView(directions);
         var scan = button("Scan pairing QR", this::scanCode);
         scan.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(23, 102, 78)));
         scan.setTextColor(Color.WHITE);
         content.addView(scan);
+        content.addView(button("Choose QR image", this::chooseQrImage));
         content.addView(button("Use a pairing link", this::enterLink));
         if (savedLink() != null) {
             content.addView(button("Reconnect", () -> {
@@ -102,28 +117,111 @@ public final class MainActivity extends Activity {
         content.addView(status);
     }
 
-    @SuppressWarnings("deprecation")
     private void scanCode() {
         try {
-            var scanner = new IntentIntegrator(this);
-            scanner.setDesiredBarcodeFormats("QR_CODE");
-            scanner.setPrompt("Scan a Fridge Display pairing QR code");
-            scanner.setBeepEnabled(false);
-            scanner.setOrientationLocked(false);
-            scanner.initiateScan();
-        } catch (ActivityNotFoundException error) {
-            status.setText("Camera unavailable. Use a pairing link instead.");
+            File directory = cameraDirectory();
+            if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Camera cache unavailable");
+            pendingPhoto = File.createTempFile("pairing-", ".jpg", directory);
+            var uri = photoUri(pendingPhoto);
+            var capture = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            capture.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+            capture.setClipData(ClipData.newRawUri("Fridge pairing photo", uri));
+            capture.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            awaitingQr = true;
+            startActivityForResult(capture, CAPTURE_QR);
+        } catch (IOException | RuntimeException error) {
+            awaitingQr = false;
+            if (pendingPhoto != null) pendingPhoto.delete();
+            pendingPhoto = null;
+            status.setText("Camera unavailable. Choose a QR image or use a pairing link.");
         }
+    }
+
+    private void chooseQrImage() {
+        try {
+            var picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+            awaitingQr = true;
+            startActivityForResult(picker, PICK_QR);
+        } catch (RuntimeException error) {
+            awaitingQr = false;
+            status.setText("Could not open the image picker. Use a pairing link.");
+        }
+    }
+
+    private File cameraDirectory() {
+        return new File(getCacheDir(), "pairing-camera");
+    }
+
+    private Uri photoUri(File file) {
+        return FileProvider.getUriForFile(this, getPackageName() + ".pairing", file);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putBoolean("awaitingQr", awaitingQr);
+        if (pendingPhoto != null) state.putString("pendingPhoto", pendingPhoto.getName());
     }
 
     @Override
     @SuppressWarnings("deprecation")
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        var result = IntentIntegrator.parseActivityResult(requestCode, resultCode, data);
-        if (result == null) {
-            super.onActivityResult(requestCode, resultCode, data);
-        } else if (result.getContents() != null) {
-            confirmLink(result.getContents());
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != CAPTURE_QR && requestCode != PICK_QR) return;
+        awaitingQr = false;
+        final File photo = pendingPhoto;
+        pendingPhoto = null;
+        final Uri image = requestCode == CAPTURE_QR && photo != null && photo.length() > 0
+                ? photoUri(photo) : data == null ? null : data.getData();
+        if (photo != null) {
+            revokeUriPermission(photoUri(photo), Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        }
+        if (resultCode != RESULT_OK || image == null) {
+            if (photo != null) photo.delete();
+            if (resultCode == RESULT_OK) status.setText("No photo received. Choose a QR image or use a pairing link.");
+            return;
+        }
+        final int currentAttempt = ++attempt;
+        status.setText("Reading the pairing QR code…");
+        network.execute(() -> {
+            String link = null;
+            try {
+                var bitmap = readQrPhoto(image);
+                try {
+                    int width = bitmap.getWidth();
+                    int height = bitmap.getHeight();
+                    var pixels = new int[width * height];
+                    bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+                    link = QrDecoder.decode(pixels, width, height);
+                } finally { bitmap.recycle(); }
+            } catch (Exception unreadable) {
+                // An unreadable photo should leave the user on the pairing screen.
+            } finally { if (photo != null) photo.delete(); }
+            final String decoded = link;
+            runOnUiThread(() -> {
+                if (isDestroyed() || currentAttempt != attempt) return;
+                if (decoded == null) status.setText("No QR code found. Move closer and keep the whole code in the photo.");
+                else confirmLink(decoded);
+            });
+        });
+    }
+
+    private Bitmap readQrPhoto(Uri image) throws IOException {
+        var options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        try (var input = getContentResolver().openInputStream(image)) {
+            BitmapFactory.decodeStream(input, null, options);
+        }
+        if (options.outWidth <= 0 || options.outHeight <= 0) throw new IOException("Invalid image");
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = 1;
+        while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 1600) {
+            options.inSampleSize *= 2;
+        }
+        try (var input = getContentResolver().openInputStream(image)) {
+            var decoded = BitmapFactory.decodeStream(input, null, options);
+            if (decoded == null) throw new IOException("Invalid image");
+            return decoded;
         }
     }
 

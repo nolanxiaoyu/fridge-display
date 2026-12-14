@@ -20,7 +20,7 @@ if not exist "node_modules\qrcode-generator\dist\qrcode.mjs" (
     )
 )
 
-call npm.cmd run start:lan
+call npm.cmd run start:lan -- --open
 set "server_exit=%errorlevel%"
 if not "%server_exit%"=="0" pause
 popd
